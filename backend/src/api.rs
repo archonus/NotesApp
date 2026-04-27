@@ -1,0 +1,104 @@
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::get,
+    Json, Router,
+};
+use notes_contract::{ApiError, CreateNoteRequest, Note, UpdateNoteRequest};
+use uuid::Uuid;
+
+use crate::store::{NotesStore, StoreError};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub store: NotesStore,
+}
+
+impl AppState {
+    pub fn new(store: NotesStore) -> Self {
+        Self { store }
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/notes", get(list_notes).post(create_note))
+        .route(
+            "/api/notes/:id",
+            get(get_note).put(update_note).delete(delete_note),
+        )
+        .with_state(state)
+}
+
+async fn healthz() -> impl IntoResponse {
+    Json(serde_json::json!({"status": "ok"}))
+}
+
+async fn list_notes(State(state): State<AppState>) -> Json<Vec<Note>> {
+    Json(state.store.list_notes())
+}
+
+async fn get_note(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Note>, (StatusCode, Json<ApiError>)> {
+    state
+        .store
+        .get_note(id)
+        .map(Json)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "note not found"))
+}
+
+async fn create_note(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateNoteRequest>,
+) -> Result<(StatusCode, Json<Note>), (StatusCode, Json<ApiError>)> {
+    state
+        .store
+        .create_note(payload)
+        .map(|note| (StatusCode::CREATED, Json(note)))
+        .map_err(map_store_error)
+}
+
+async fn update_note(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<UpdateNoteRequest>,
+) -> Result<Json<Note>, (StatusCode, Json<ApiError>)> {
+    state
+        .store
+        .update_note(id, payload)
+        .map(Json)
+        .map_err(map_store_error)
+}
+
+async fn delete_note(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, Json<ApiError>)> {
+    state
+        .store
+        .delete_note(id)
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_store_error)
+}
+
+fn map_store_error(error: StoreError) -> (StatusCode, Json<ApiError>) {
+    match error {
+        StoreError::Validation(validation) => {
+            api_error(StatusCode::BAD_REQUEST, validation.message().to_string())
+        }
+        StoreError::NotFound => api_error(StatusCode::NOT_FOUND, "note not found"),
+    }
+}
+
+fn api_error(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiError>) {
+    (
+        status,
+        Json(ApiError {
+            error: message.into(),
+        }),
+    )
+}

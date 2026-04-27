@@ -1,0 +1,22 @@
+# Rust
+/target/
+**/target/
+Cargo.lock
+
+# Bazel
+/bazel-bin/
+/bazel-out/
+/bazel-testlogs/
+/bazel-*/
+.bazelisk*
+
+# Apple tooling
+DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcuserdatad/
+*.xcuserstate
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store

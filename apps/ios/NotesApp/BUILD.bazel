@@ -1,0 +1,17 @@
+load("@rules_apple//apple:ios.bzl", "ios_application")
+
+swift_library(
+    name = "notes_app_lib",
+    srcs = glob(["Sources/**/*.swift"]),
+    module_name = "NotesApp",
+    visibility = ["//visibility:private"],
+)
+
+ios_application(
+    name = "notes_app",
+    bundle_id = "com.notesapp.mobile",
+    families = ["iphone"],
+    infoplists = ["Resources/Info.plist"],
+    minimum_os_version = "17.0",
+    deps = [":notes_app_lib"],
+)
