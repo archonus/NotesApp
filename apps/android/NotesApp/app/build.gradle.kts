@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.kapt")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("androidx.room")
 }
 
 val backendUrl = (project.findProperty("backendUrl") as String?) ?: "http://10.0.2.2:8080"
@@ -65,4 +66,8 @@ dependencies {
     kapt("androidx.room:room-compiler:2.6.1")
     
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+room {
+    schemaDirectory("$projectDir/schemas")
 }

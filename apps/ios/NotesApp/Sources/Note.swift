@@ -21,6 +21,12 @@ struct Note: Identifiable, Codable, Equatable {
 }
 
 struct CreateNoteRequest: Codable {
+    let id: UUID?
     let title: String
     let body: String
+}
+
+struct UpdateNoteRequest: Codable {
+    let title: String?
+    let body: String?
 }

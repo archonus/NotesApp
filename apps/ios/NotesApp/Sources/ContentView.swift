@@ -49,15 +49,23 @@ struct ContentView: View {
     }
 
     private var heroSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Capture ideas before they drift.")
-                .font(.system(size: 34, weight: .black, design: .rounded))
-                .foregroundStyle(Color(red: 0.12, green: 0.16, blue: 0.20))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Capture ideas before they drift.")
+                        .font(.system(size: 34, weight: .black, design: .rounded))
+                        .foregroundStyle(Color(red: 0.12, green: 0.16, blue: 0.20))
 
-            Text("A lightweight notes app with a Rust backend and a local-first UI.")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                    Text("A lightweight notes app with a Rust backend and a local-first UI.")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer()
+
+                SyncStatusIndicator(status: viewModel.syncStatus)
+            }
         }
         .padding(24)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -159,7 +167,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("No notes yet")
                 .font(.headline)
-            Text("Create the first one above. The backend keeps the data in memory and the app refreshes from the network on launch.")
+            Text("Create the first one above. Notes are saved locally first and synced in the background.")
                 .foregroundStyle(.secondary)
         }
         .padding(20)

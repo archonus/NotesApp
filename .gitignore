@@ -3,6 +3,14 @@
 **/target/
 Cargo.lock
 
+
+# Android / Gradle
+**/build/
+**/.gradle/
+.kotlin/
+local.properties
+*.iml
+
 # Bazel
 /bazel-bin/
 /bazel-out/
@@ -20,3 +28,7 @@ DerivedData/
 .vscode/
 .idea/
 .DS_Store
+
+# Logs and databases
+*.log
+*.db
