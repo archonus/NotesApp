@@ -78,9 +78,15 @@ final class NotesViewModel: ObservableObject {
     }
 
     func closeEditor() {
-        updateState {
-            $0.editor = nil
-            $0.errorMessage = nil
+        guard let editor = uiState.editor else {
+            return
+        }
+
+        let title = editor.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = editor.body.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        Task { [weak self] in
+            await self?.performSaveEditor(noteId: editor.id, title: title, body: body)
         }
     }
 

@@ -52,6 +52,38 @@ class NotesViewModel(
     }
 
     fun closeEditor() {
+        _uiState.value.editor?.let { editor ->
+            val title = editor.title.trim()
+            val body = editor.body.trim()
+            viewModelScope.launch {
+                _uiState.update { state ->
+                    state.copy(
+                        editor = state.editor?.copy(isSaving = true),
+                        errorMessage = null,
+                    )
+                }
+
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository.saveNote(editor.id, title, body)
+                    }
+                }.onSuccess { notes ->
+                    _uiState.update {
+                        it.copy(
+                            notes = notes,
+                            editor = null,
+                        )
+                    }
+                }.onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            editor = it.editor?.copy(isSaving = false),
+                            errorMessage = error.toUserMessage(),
+                        )
+                    }
+                }
+            }
+        }
         _uiState.update { it.copy(editor = null, errorMessage = null) }
     }
 
