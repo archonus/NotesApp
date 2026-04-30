@@ -35,23 +35,131 @@ impl Database {
             CREATE TABLE IF NOT EXISTS note_versions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 note_id TEXT NOT NULL,
-                title TEXT NOT NULL,
-                body TEXT NOT NULL,
                 version_number INTEGER NOT NULL,
                 created_at INTEGER NOT NULL,
+                title_diff TEXT,
+                body_diff TEXT,
                 FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE,
                 UNIQUE (note_id, version_number)
+            );
+
+            CREATE TABLE IF NOT EXISTS note_version_snapshots (
+                note_version_id INTEGER PRIMARY KEY,
+                note_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (note_version_id) REFERENCES note_versions(id) ON DELETE CASCADE,
+                FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
             );
 
             CREATE INDEX IF NOT EXISTS idx_note_versions_note_id 
                 ON note_versions(note_id);
             CREATE INDEX IF NOT EXISTS idx_note_versions_created_at 
                 ON note_versions(created_at);
+            CREATE INDEX IF NOT EXISTS idx_note_version_snapshots_note_id_created_at
+                ON note_version_snapshots(note_id, created_at);
             ",
         )?;
+
+        self.migrate_legacy_note_versions_schema()?;
         Ok(())
     }
 
+    fn column_exists(&self, table: &str, column: &str) -> Result<bool> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!("PRAGMA table_info({})", table))?;
+        let mut rows = stmt.query([])?;
+
+        while let Some(row) = rows.next()? {
+            let existing_name: String = row.get(1)?;
+            if existing_name == column {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
+    }
+
+    fn migrate_legacy_note_versions_schema(&self) -> Result<()> {
+        let has_legacy_title = self.column_exists("note_versions", "title")?;
+        let has_legacy_body = self.column_exists("note_versions", "body")?;
+
+        if !(has_legacy_title || has_legacy_body) {
+            return Ok(());
+        }
+
+        let has_title_diff = self.column_exists("note_versions", "title_diff")?;
+        let has_body_diff = self.column_exists("note_versions", "body_diff")?;
+
+        self.conn.execute_batch(
+            "
+            BEGIN;
+
+            CREATE TABLE note_versions_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                note_id TEXT NOT NULL,
+                version_number INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                title_diff TEXT,
+                body_diff TEXT,
+                FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE,
+                UNIQUE (note_id, version_number)
+            );
+            ",
+        )?;
+
+        let migrate_versions_sql = match (has_title_diff, has_body_diff) {
+            (true, true) => {
+                "INSERT INTO note_versions_new (note_id, version_number, created_at, title_diff, body_diff)
+                 SELECT note_id, version_number, created_at, title_diff, body_diff FROM note_versions"
+            }
+            (true, false) => {
+                "INSERT INTO note_versions_new (note_id, version_number, created_at, title_diff, body_diff)
+                 SELECT note_id, version_number, created_at, title_diff, NULL FROM note_versions"
+            }
+            (false, true) => {
+                "INSERT INTO note_versions_new (note_id, version_number, created_at, title_diff, body_diff)
+                 SELECT note_id, version_number, created_at, NULL, body_diff FROM note_versions"
+            }
+            (false, false) => {
+                "INSERT INTO note_versions_new (note_id, version_number, created_at, title_diff, body_diff)
+                 SELECT note_id, version_number, created_at, NULL, NULL FROM note_versions"
+            }
+        };
+        self.conn.execute(migrate_versions_sql, [])?;
+
+        self.conn.execute(
+            "
+            INSERT INTO note_version_snapshots (note_version_id, note_id, title, body, created_at)
+            SELECT nv_new.id, nv_old.note_id, nv_old.title, nv_old.body, nv_old.created_at
+            FROM note_versions nv_old
+            INNER JOIN note_versions_new nv_new
+                ON nv_new.note_id = nv_old.note_id
+               AND nv_new.version_number = nv_old.version_number
+            ",
+            [],
+        )?;
+
+        self.conn.execute_batch(
+            "
+            DROP TABLE note_versions;
+            ALTER TABLE note_versions_new RENAME TO note_versions;
+
+            CREATE INDEX IF NOT EXISTS idx_note_versions_note_id
+                ON note_versions(note_id);
+            CREATE INDEX IF NOT EXISTS idx_note_versions_created_at
+                ON note_versions(created_at);
+
+            COMMIT;
+            ",
+        )?;
+
+        Ok(())
+    }
+
+    
     pub fn is_live(&self) -> Result<bool> {
         let probe: i64 = self.conn.query_row("SELECT 1", [], |row| row.get(0))?;
         Ok(probe == 1)
@@ -136,7 +244,34 @@ impl Database {
         Ok(note)
     }
 
-    pub fn create_note(&self, note: Note) -> Result<()> {
+    pub fn get_note_at_or_before(&self, id: Uuid, timestamp: i64) -> Result<Option<Note>> {
+        let mut stmt = self.conn.prepare(
+            "
+            SELECT title, body, created_at
+            FROM note_version_snapshots
+            WHERE note_id = ? AND created_at <= ?
+            ORDER BY created_at DESC, note_version_id DESC
+            LIMIT 1
+            ",
+        )?;
+
+        let note = stmt
+            .query_row(params![id.to_string(), timestamp], |row| {
+                let version_created_at = row.get::<_, i64>(2)?;
+                Ok(Note {
+                    id,
+                    title: row.get(0)?,
+                    body: row.get(1)?,
+                    created_at: version_created_at,
+                    updated_at: version_created_at,
+                })
+            })
+            .optional()?;
+
+        Ok(note)
+    }
+
+    pub fn create_note(&self, note: Note) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO notes (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
             params![note.id.to_string(), note.title, note.created_at, note.updated_at],
@@ -149,14 +284,29 @@ impl Database {
         
         // Store as version 1
         self.conn.execute(
-            "INSERT INTO note_versions (note_id, title, body, version_number, created_at) VALUES (?, ?, ?, ?, ?)",
-            params![note.id.to_string(), note.title, note.body, 1, note.created_at],
+            "INSERT INTO note_versions (note_id, version_number, created_at, title_diff, body_diff) VALUES (?, ?, ?, ?, ?)",
+            params![note.id.to_string(), 1, note.created_at, Option::<String>::None, Option::<String>::None],
         )?;
-        
+
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn insert_note_version_snapshot(&self, note_version_id: i64, note: &Note) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO note_version_snapshots (note_version_id, note_id, title, body, created_at) VALUES (?, ?, ?, ?, ?)",
+            params![note_version_id, note.id.to_string(), note.title, note.body, note.updated_at],
+        )?;
+
         Ok(())
     }
 
-    pub fn update_note(&self, id: Uuid, note: Note) -> Result<()> {
+    pub fn update_note(
+        &self,
+        id: Uuid,
+        note: Note,
+        title_diff: Option<String>,
+        body_diff: Option<String>,
+    ) -> Result<i64> {
         // Get current version to increment
         let current_version: i32 = self.conn.query_row(
             "SELECT COALESCE(MAX(version_number), 0) FROM note_versions WHERE note_id = ?",
@@ -177,11 +327,11 @@ impl Database {
 
         // Store new version
         self.conn.execute(
-            "INSERT INTO note_versions (note_id, title, body, version_number, created_at) VALUES (?, ?, ?, ?, ?)",
-            params![id.to_string(), note.title, note.body, current_version + 1, note.updated_at],
+            "INSERT INTO note_versions (note_id, version_number, created_at, title_diff, body_diff) VALUES (?, ?, ?, ?, ?)",
+            params![id.to_string(), current_version + 1, note.updated_at, title_diff, body_diff],
         )?;
 
-        Ok(())
+        Ok(self.conn.last_insert_rowid())
     }
 
     pub fn delete_note(&self, id: Uuid) -> Result<()> {
@@ -195,7 +345,13 @@ impl Database {
 
     pub fn get_note_history(&self, id: Uuid) -> Result<Vec<(i32, Note)>> {
         let mut stmt = self.conn.prepare(
-            "SELECT version_number, title, body, created_at FROM note_versions WHERE note_id = ? ORDER BY version_number DESC"
+            "
+            SELECT v.version_number, s.title, s.body, s.created_at
+            FROM note_versions v
+            INNER JOIN note_version_snapshots s ON s.note_version_id = v.id
+            WHERE v.note_id = ?
+            ORDER BY v.version_number DESC
+            "
         )?;
 
         let versions = stmt.query_map(params![id.to_string()], |row| {
