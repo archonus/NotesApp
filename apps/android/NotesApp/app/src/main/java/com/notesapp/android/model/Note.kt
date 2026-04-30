@@ -33,6 +33,7 @@ data class NoteMetadata(
     val title: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val lastSyncedAt: Long? = null,
 ) {
     val formattedUpdatedAt: String get() = updatedAt.formatTimestamp()
     val formattedCreatedAt: String get() = createdAt.formatTimestamp()

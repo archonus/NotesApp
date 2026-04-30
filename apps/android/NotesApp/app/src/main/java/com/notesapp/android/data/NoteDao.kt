@@ -1,29 +1,58 @@
 package com.notesapp.android.data
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes ORDER BY updatedAt DESC, createdAt DESC")
-    suspend fun getAllNotes(): List<NoteEntity>
+    @Transaction
+    @Query("SELECT * FROM note_metadata ORDER BY updatedAt DESC, createdAt DESC")
+    suspend fun getAllNotesWithContent(): List<NoteWithContent>
 
-    @Query("SELECT * FROM notes WHERE id = :id")
-    suspend fun getNoteById(id: String): NoteEntity?
+    @Query("SELECT * FROM note_metadata ORDER BY updatedAt DESC, createdAt DESC")
+    suspend fun getAllMetadata(): List<NoteMetadataEntity>
+
+    @Transaction
+    @Query("SELECT * FROM note_metadata WHERE id = :id")
+    suspend fun getNoteWithContentById(id: String): NoteWithContent?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertNote(note: NoteEntity)
+    suspend fun insertMetadata(metadata: NoteMetadataEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertContent(content: NoteContentEntity)
+
+    @Transaction
+    suspend fun insertNote(metadata: NoteMetadataEntity, content: NoteContentEntity) {
+        insertMetadata(metadata)
+        insertContent(content)
+    }
 
     @Update
-    suspend fun updateNote(note: NoteEntity)
+    suspend fun updateMetadata(metadata: NoteMetadataEntity)
 
-    @Delete
-    suspend fun deleteNote(note: NoteEntity)
+    @Update
+    suspend fun updateContent(content: NoteContentEntity)
 
-    @Query("DELETE FROM notes WHERE id = :id")
-    suspend fun deleteNoteById(id: String)
+    @Transaction
+    suspend fun updateNote(metadata: NoteMetadataEntity, content: NoteContentEntity) {
+        updateMetadata(metadata)
+        updateContent(content)
+    }
+
+    @Query("DELETE FROM note_metadata WHERE id = :id")
+    suspend fun deleteMetadataById(id: String)
+
+    @Query("DELETE FROM note_content WHERE id = :id")
+    suspend fun deleteContentById(id: String)
+
+    @Transaction
+    suspend fun deleteNoteById(id: String) {
+        deleteContentById(id)
+        deleteMetadataById(id)
+    }
 }

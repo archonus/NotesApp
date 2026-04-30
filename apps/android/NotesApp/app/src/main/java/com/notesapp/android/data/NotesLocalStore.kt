@@ -2,6 +2,7 @@ package com.notesapp.android.data
 
 import android.content.Context
 import com.notesapp.android.model.Note
+import com.notesapp.android.model.NoteMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -11,17 +12,20 @@ class NotesLocalStore(context: Context) {
     private val syncActionDao = database.syncActionDao()
 
     suspend fun readNotes(): List<Note> = withContext(Dispatchers.IO) {
-        noteDao.getAllNotes().map { it.toNote() }
+        noteDao.getAllNotesWithContent().map { it.toNote() }
+    }
+
+    suspend fun readNotesMetadata(): List<NoteMetadata> = withContext(Dispatchers.IO) {
+        noteDao.getAllMetadata().map { it.toNoteMetadata() }
     }
 
     suspend fun readNote(id: String): Note? = withContext(Dispatchers.IO) {
-        noteDao.getNoteById(id)?.toNote()
+        noteDao.getNoteWithContentById(id)?.toNote()
     }
 
     suspend fun writeNotes(notes: List<Note>) = withContext(Dispatchers.IO) {
-        // Clear existing notes and insert new ones
         // This maintains backward compatibility with the existing interface
-        val existingIds = noteDao.getAllNotes().map { it.id }.toSet()
+        val existingIds = noteDao.getAllMetadata().map { it.id }.toSet()
         val newIds = notes.map { it.id }.toSet()
         
         // Delete notes that are no longer in the list
@@ -31,16 +35,16 @@ class NotesLocalStore(context: Context) {
         
         // Insert or update all notes
         notes.forEach { note ->
-            noteDao.insertNote(note.toEntity())
+            noteDao.insertNote(note.toMetadataEntity(), note.toContentEntity())
         }
     }
 
     suspend fun createNote(note: Note) = withContext(Dispatchers.IO) {
-        noteDao.insertNote(note.toEntity())
+        noteDao.insertNote(note.toMetadataEntity(), note.toContentEntity())
     }
 
     suspend fun updateNote(note: Note) = withContext(Dispatchers.IO) {
-        noteDao.updateNote(note.toEntity())
+        noteDao.updateNote(note.toMetadataEntity(), note.toContentEntity())
     }
 
     suspend fun deleteNoteById(id: String) = withContext(Dispatchers.IO) {

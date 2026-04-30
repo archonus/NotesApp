@@ -3,6 +3,7 @@ package com.notesapp.android.data
 import android.content.Context
 import com.notesapp.android.model.CreateNoteRequest
 import com.notesapp.android.model.Note
+import com.notesapp.android.model.NoteMetadata
 import com.notesapp.android.model.UpdateNoteRequest
 import com.notesapp.android.model.newNoteId
 import com.notesapp.android.viewmodel.SyncStatus
@@ -23,7 +24,7 @@ class NotesRepository(
 
     suspend fun loadNotes(): List<Note> {
         val notes = localStore.readNotes().sortedByDescending { it.updatedAt }
-        computeSyncStatus(notes)
+        computeSyncStatus(localStore.readNotesMetadata())
         return notes
     }
 
@@ -79,7 +80,7 @@ class NotesRepository(
         loadNotes()
     }
 
-    suspend fun syncNotes(notes: List<Note>, force: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun syncNotes(force: Boolean = false) = withContext(Dispatchers.IO) {
         _syncStatus.value = SyncStatus.Syncing
         val errors = mutableListOf<String>()
 
@@ -92,12 +93,13 @@ class NotesRepository(
             return@withContext
         }
 
+        val localMetadata = localStore.readNotesMetadata()
         val remoteIds = remoteMetadata.map { it.id }.toSet()
-        val localNotes = notes.associateBy { it.id }
+        val localMetadataMap = localMetadata.associateBy { it.id }
 
         // 1. Process notes that exist remotely (updates or downloads)
         for (remote in remoteMetadata) {
-            val local = localNotes[remote.id]
+            val local = localMetadataMap[remote.id]
             if (local == null || remote.updatedAt > local.updatedAt) {
                 // Server is newer or local doesn't exist - Download
                 runCatching { client.getNote(remote.id) }.fold(
@@ -109,34 +111,40 @@ class NotesRepository(
                 )
             } else if (local.updatedAt > (local.lastSyncedAt ?: 0L)) {
                 // Local is newer than its last sync - Upload
-                when (val result = syncNote(local)) {
-                    is SyncResult.Success -> {
-                        result.note?.let {
-                            localStore.updateNote(it)
+                val fullNote = localStore.readNote(local.id)
+                if (fullNote != null) {
+                    when (val result = syncNote(fullNote)) {
+                        is SyncResult.Success -> {
+                            result.note?.let {
+                                localStore.updateNote(it)
+                            }
+                            localStore.clearAllSyncActionsForNote(local.id)
                         }
-                        localStore.clearAllSyncActionsForNote(local.id)
-                    }
-                    is SyncResult.Failure -> {
-                        localStore.recordFailedSyncAction(local.id, SyncActionEntity.TYPE_UPDATE)
-                        errors.add("Upload ${local.title}: ${result.errorMessage}")
+                        is SyncResult.Failure -> {
+                            localStore.recordFailedSyncAction(local.id, SyncActionEntity.TYPE_UPDATE)
+                            errors.add("Upload ${local.title}: ${result.errorMessage}")
+                        }
                     }
                 }
             }
         }
 
         // 2. Process local-only notes (newly created offline)
-        for (local in notes) {
+        for (local in localMetadata) {
             if (!remoteIds.contains(local.id) && local.lastSyncedAt == null) {
-                when (val result = syncNote(local)) {
-                    is SyncResult.Success -> {
-                        result.note?.let {
-                            localStore.updateNote(it)
+                val fullNote = localStore.readNote(local.id)
+                if (fullNote != null) {
+                    when (val result = syncNote(fullNote)) {
+                        is SyncResult.Success -> {
+                            result.note?.let {
+                                localStore.updateNote(it)
+                            }
+                            localStore.clearAllSyncActionsForNote(local.id)
                         }
-                        localStore.clearAllSyncActionsForNote(local.id)
-                    }
-                    is SyncResult.Failure -> {
-                        localStore.recordFailedSyncAction(local.id, SyncActionEntity.TYPE_UPDATE)
-                        errors.add("Create ${local.title}: ${result.errorMessage}")
+                        is SyncResult.Failure -> {
+                            localStore.recordFailedSyncAction(local.id, SyncActionEntity.TYPE_UPDATE)
+                            errors.add("Create ${local.title}: ${result.errorMessage}")
+                        }
                     }
                 }
             }
@@ -223,9 +231,9 @@ class NotesRepository(
         }
     }
 
-    private fun computeSyncStatus(notes: List<Note>) {
+    private fun computeSyncStatus(metadata: List<NoteMetadata>) {
         // A note is considered unsynced when its local `updatedAt` is newer than its `lastSyncedAt`.
-        val hasUnsynced = notes.any { note ->
+        val hasUnsynced = metadata.any { note ->
             val last = note.lastSyncedAt ?: 0L
             note.updatedAt > last
         }

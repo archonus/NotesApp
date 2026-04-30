@@ -22,9 +22,14 @@ impl Database {
             CREATE TABLE IF NOT EXISTS notes (
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
-                body TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS note_contents (
+                note_id TEXT PRIMARY KEY,
+                body TEXT NOT NULL,
+                FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS note_versions (
@@ -54,7 +59,12 @@ impl Database {
 
     pub fn list_notes(&self) -> Result<Vec<Note>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, body, created_at, updated_at FROM notes ORDER BY updated_at DESC, created_at DESC"
+            "
+            SELECT n.id, n.title, c.body, n.created_at, n.updated_at
+            FROM notes n
+            INNER JOIN note_contents c ON c.note_id = n.id
+            ORDER BY n.updated_at DESC, n.created_at DESC
+            "
         )?;
         
         let notes = stmt.query_map([], |row| {
@@ -105,7 +115,12 @@ impl Database {
 
     pub fn get_note(&self, id: Uuid) -> Result<Option<Note>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, body, created_at, updated_at FROM notes WHERE id = ?"
+            "
+            SELECT n.id, n.title, c.body, n.created_at, n.updated_at
+            FROM notes n
+            INNER JOIN note_contents c ON c.note_id = n.id
+            WHERE n.id = ?
+            "
         )?;
         
         let note = stmt.query_row(params![id.to_string()], |row| {
@@ -123,8 +138,13 @@ impl Database {
 
     pub fn create_note(&self, note: Note) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO notes (id, title, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            params![note.id.to_string(), note.title, note.body, note.created_at, note.updated_at],
+            "INSERT INTO notes (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            params![note.id.to_string(), note.title, note.created_at, note.updated_at],
+        )?;
+
+        self.conn.execute(
+            "INSERT INTO note_contents (note_id, body) VALUES (?, ?)",
+            params![note.id.to_string(), note.body],
         )?;
         
         // Store as version 1
@@ -146,8 +166,13 @@ impl Database {
 
         // Update main note
         self.conn.execute(
-            "UPDATE notes SET title = ?, body = ?, updated_at = ? WHERE id = ?",
-            params![note.title, note.body, note.updated_at, id.to_string()],
+            "UPDATE notes SET title = ?, updated_at = ? WHERE id = ?",
+            params![note.title, note.updated_at, id.to_string()],
+        )?;
+
+        self.conn.execute(
+            "UPDATE note_contents SET body = ? WHERE note_id = ?",
+            params![note.body, id.to_string()],
         )?;
 
         // Store new version
