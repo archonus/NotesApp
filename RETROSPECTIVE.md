@@ -5,6 +5,7 @@
 I kept the system deliberately small:
 
 - a SwiftUI client
+- a Jetpack Compose Android client
 - a Rust HTTP backend
 - an in-memory note store
 - a shared Rust contract crate
@@ -12,6 +13,8 @@ I kept the system deliberately small:
 That gave me a complete vertical slice without spending the time budget on infrastructure that would not change the review outcome much.
 
 I also separated networking, state, and UI in the iOS app. That makes the client easier for both humans and agents to navigate, and it keeps the view layer from becoming the place where API details leak through.
+
+I carried that same separation into Android so the two mobile surfaces behave the same way even though they are implemented with different UI frameworks.
 
 ## What I Prioritized
 
@@ -51,6 +54,7 @@ I considered introducing repositories, domain services, and more abstraction in 
 - add persistence
 - add a small test harness that runs the backend and client together
 - add generated API models for Swift
+- add generated API models for Kotlin
 - support edit and archive flows
 - add real offline behavior and reconciliation
 - make the Bazel module setup fully turnkey in this environment

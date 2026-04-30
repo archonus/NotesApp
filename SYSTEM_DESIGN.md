@@ -5,6 +5,7 @@
 This repository contains a two-process notes system:
 
 - a SwiftUI iOS client
+- a Jetpack Compose Android client
 - a Rust HTTP backend
 - a small shared Rust contract crate
 
@@ -24,6 +25,19 @@ Responsibilities:
 - keep UI state isolated from transport concerns
 
 The client uses a small `NotesAPIClient` for HTTP and a `NotesViewModel` for state management.
+
+### Android client
+
+The Android app lives under `apps/android/NotesApp`.
+
+Responsibilities:
+
+- render the notes UI in Compose
+- fetch notes from the backend
+- create and delete notes
+- keep state, networking, and composables separate
+
+The Android client mirrors the iOS app's flow so the two platforms stay behaviorally aligned while still using platform-native view layers.
 
 ### Rust backend
 
@@ -58,6 +72,8 @@ This prevents the backend from drifting away from the canonical data shape while
 5. The backend validates the request, creates an in-memory note, and returns the created note.
 6. Deletions follow the same pattern with `DELETE /api/notes/:id`.
 
+The Android client follows the same request flow, using the emulator loopback address during local development.
+
 The app updates its local view state after each request so the UI stays responsive even though the backend is remote.
 
 ## Tradeoffs
@@ -73,6 +89,8 @@ The backend avoids extra layers such as repositories, services, or databases. Th
 ### Shared contract on the Rust side only
 
 The shared crate is intentionally Rust-only. Generating cross-language bindings would add complexity without improving the demo materially, so the iOS client keeps a matching Swift model instead.
+
+The Android client follows the same approach with a small Kotlin model and handwritten JSON parsing rather than code generation.
 
 ## Performance Considerations
 
@@ -94,6 +112,7 @@ Bazel is present as the cross-project build entry point. The Rust code is still 
 The structure is intentionally explicit:
 
 - one directory per major component
+- two independent mobile view layers over the same backend API
 - small source files with single responsibilities
 - names that reflect the runtime role of each file
 - top-level docs for design, testing, and retrospective material

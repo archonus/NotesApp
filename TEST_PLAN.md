@@ -64,6 +64,15 @@ On a simulator or device, confirm that:
 - notes can be deleted
 - the UI reports backend failures clearly
 
+### Android client
+
+On an Android emulator or device, confirm that:
+
+- the app loads the note list from `http://10.0.2.2:8080` on emulator or the configured host IP on device
+- new notes can be created
+- notes can be deleted
+- backend failures surface in the UI
+
 ## Stability Criteria
 
 The system is stable enough for this exercise when:
@@ -81,5 +90,6 @@ Not covered in this submission:
 - authentication and authorization
 - concurrent multi-user behavior
 - offline sync conflict resolution
+- platform-specific UI automation for the mobile apps
 
 Those were intentionally left out to keep the foundation compact and reviewable.

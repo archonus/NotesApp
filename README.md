@@ -1,12 +1,13 @@
 # Notes App Monorepo
 
-This repository is a small monorepo for a notes app with a SwiftUI iOS client and a Rust backend.
+This repository is a small monorepo for a notes app with SwiftUI iOS and Jetpack Compose Android clients, plus a Rust backend.
 
 The goal of the project is not feature breadth. It is a compact foundation that shows how the codebase is organized, how the mobile app talks to the backend, and how Bazel fits into the build story.
 
 ## Repository Layout
 
 - `apps/ios/NotesApp` - the iOS client, written in SwiftUI.
+- `apps/android/NotesApp` - the Android client, written in Jetpack Compose.
 - `backend` - the Rust HTTP service.
 - `shared` - shared Rust domain and API contract types.
 - `SYSTEM_DESIGN.md` - architecture and performance notes.
@@ -76,6 +77,24 @@ bazel run //apps/ios/NotesApp:notes_app
 
 When running the app, configure it to reach the backend at `http://127.0.0.1:8080`. If running in a simulator, this loopback address reaches the local machine.
 
+### Android app
+
+The Android client is set up as a source tree under `apps/android/NotesApp`.
+
+By default, the app expects the backend at `http://10.0.2.2:8080` (Android emulator host loopback).
+
+You can override the backend URL at build/install time:
+
+```bash
+cd apps/android/NotesApp
+gradle :app:installDebug -PbackendUrl=http://10.0.2.2:8080
+```
+
+For a physical USB device, either:
+
+- use your host LAN IP, for example `-PbackendUrl=http://192.168.1.25:8080`, or
+- run `adb reverse tcp:8080 tcp:8080` and install with `-PbackendUrl=http://127.0.0.1:8080`
+
 ## Bazel
 
 Bazel is wired in through `MODULE.bazel`, `.bazelrc`, and BUILD files throughout the workspace for all three platforms:
@@ -91,6 +110,7 @@ The Rust code is also fully testable with Cargo for fast local iteration. Androi
 - Notes are stored in memory, so they reset when the backend restarts.
 - There is no authentication or multi-user support.
 - The iOS app expects the backend to be reachable on the local network or simulator loopback.
+- The Android app expects the backend to be reachable from the emulator or device network.
 - The Apple build path requires macOS and the Xcode toolchain.
 
 ## Agent-Friendly Structure
