@@ -5,7 +5,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use notes_contract::{ApiError, CreateNoteRequest, Note, UpdateNoteRequest};
+use notes_contract::{ApiError, CreateNoteRequest, Note, NoteMetadata, UpdateNoteRequest};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -33,6 +33,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/notes", get(list_notes).post(create_note))
         .route("/api/notes/ids", get(list_note_ids))
+        .route("/api/notes/metadata", get(list_notes_metadata))
         .route(
             "/api/notes/:id",
             get(get_note).put(update_note).delete(delete_note),
@@ -70,6 +71,10 @@ async fn list_notes(State(state): State<AppState>) -> Json<Vec<Note>> {
 
 async fn list_note_ids(State(state): State<AppState>) -> Json<Vec<Uuid>> {
     Json(state.store.list_note_ids())
+}
+
+async fn list_notes_metadata(State(state): State<AppState>) -> Json<Vec<NoteMetadata>> {
+    Json(state.store.list_notes_metadata())
 }
 
 async fn get_note(

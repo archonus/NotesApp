@@ -16,6 +16,14 @@ pub struct Note {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteMetadata {
+    pub id: Uuid,
+    pub title: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateNoteRequest {
     #[serde(default)]
     pub id: Option<Uuid>,

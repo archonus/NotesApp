@@ -85,6 +85,24 @@ impl Database {
         Ok(note_ids)
     }
 
+    pub fn list_notes_metadata(&self) -> Result<Vec<notes_contract::NoteMetadata>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, created_at, updated_at FROM notes ORDER BY updated_at DESC, created_at DESC"
+        )?;
+        
+        let metadata = stmt.query_map([], |row| {
+            Ok(notes_contract::NoteMetadata {
+                id: Uuid::parse_str(&row.get::<_, String>(0)?).unwrap(),
+                title: row.get(1)?,
+                created_at: row.get(2)?,
+                updated_at: row.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+        
+        Ok(metadata)
+    }
+
     pub fn get_note(&self, id: Uuid) -> Result<Option<Note>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, title, body, created_at, updated_at FROM notes WHERE id = ?"

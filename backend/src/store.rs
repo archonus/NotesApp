@@ -48,6 +48,12 @@ impl NotesStore {
             .unwrap_or_default()
     }
 
+    pub fn list_notes_metadata(&self) -> Vec<notes_contract::NoteMetadata> {
+        let db = self.db.lock();
+        db.list_notes_metadata()
+            .unwrap_or_default()
+    }
+
     pub fn is_database_live(&self) -> bool {
         let db = self.db.lock();
         db.is_live().unwrap_or(false)
