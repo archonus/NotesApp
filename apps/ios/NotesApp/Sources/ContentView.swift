@@ -166,7 +166,15 @@ struct ContentView: View {
 
                 Spacer()
 
-                SyncStatusIndicator(syncStatus: viewModel.uiState.syncStatus)
+                SyncStatusIndicator(
+                    syncStatus: viewModel.uiState.syncStatus,
+                    onSyncNow: {
+                        Task {
+                            await viewModel.syncNow()
+                        }
+                    },
+                    enabled: !viewModel.uiState.isLoading && !viewModel.uiState.isSyncingNow
+                )
             }
         }
         .padding(24)
@@ -190,13 +198,6 @@ struct ContentView: View {
             }
 
             Spacer()
-
-            Button(viewModel.uiState.isSyncingNow ? "Syncing..." : "Sync now") {
-                Task {
-                    await viewModel.syncNow()
-                }
-            }
-            .disabled(viewModel.uiState.isLoading || viewModel.uiState.isSyncingNow)
         }
     }
 

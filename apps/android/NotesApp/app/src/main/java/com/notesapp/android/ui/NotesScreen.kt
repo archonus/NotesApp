@@ -11,20 +11,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -141,27 +145,26 @@ private fun NotesListScreen(
             }
         },
     ) { paddingValues ->
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
-                HeroCard(count = state.notes.size)
-            }
-            item {
-                NotesHeader(
+            item(span = { GridItemSpan(2) }) {
+                HeroCard(
                     count = state.notes.size,
                     isLoading = state.isLoading,
                     isSyncingNow = state.isSyncingNow,
                     syncStatus = state.syncStatus,
-                    onSyncNow = onSyncNow,
+                    onSyncNow = onSyncNow
                 )
             }
             if (state.notes.isEmpty()) {
-                item {
+                item(span = { GridItemSpan(2) }) {
                     EmptyStateCard()
                 }
             } else {
@@ -226,71 +229,77 @@ private fun NoteEditorScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = if (state.id == null) "New note" else "Edit note",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Black,
-                color = Color(0xFF1F2933),
-            )
-            OutlinedTextField(
+            TextField(
                 value = state.title,
                 onValueChange = onTitleChange,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Title") },
-                singleLine = true,
+                placeholder = { Text("Title", style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold)) },
+                textStyle = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                singleLine = false,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                )
             )
-            OutlinedTextField(
+            TextField(
                 value = state.body,
                 onValueChange = onBodyChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp),
-                label = { Text("Note") },
+                    .weight(1f),
+                placeholder = { Text("Note") },
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                )
             )
         }
     }
 }
 
 @Composable
-private fun HeroCard(count: Int) {
-    ElevatedCard(
-        colors = CardDefaults.elevatedCardColors(containerColor = Color.White.copy(alpha = 0.78f)),
-        shape = RoundedCornerShape(28.dp),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 6.dp),
-    ) {
-        Column(modifier = Modifier.padding(24.dp)) {
-            Text(
-                text = "Notes",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Black,
-                color = Color(0xFF1F2933),
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = if (count == 0) "Tap + to create your first note." else "$count saved notes",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF5B6470),
-            )
-        }
-    }
-}
-
-@Composable
-private fun NotesHeader(
+private fun HeroCard(
     count: Int,
     isLoading: Boolean,
     isSyncingNow: Boolean,
     syncStatus: SyncStatus,
     onSyncNow: () -> Unit,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = "Saved notes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(text = if (isLoading) "Loading local cache..." else "$count notes", color = Color(0xFF5B6470))
-            SyncStatusIndicator(syncStatus = syncStatus)
-        }
-        TextButton(onClick = onSyncNow, enabled = !isSyncingNow && !isLoading) {
-            Text(if (isSyncingNow) "Syncing..." else "Sync now")
+    ElevatedCard(
+        colors = CardDefaults.elevatedCardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(28.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(modifier = Modifier.padding(24.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Notes",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Black,
+                    color = Color(0xFF1F2933),
+                )
+                SyncStatusIndicator(
+                    syncStatus = syncStatus,
+                    onSyncNow = onSyncNow,
+                    enabled = !isLoading && !isSyncingNow
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (isLoading) "Loading local cache..." else if (count == 0) "Tap + to create your first note." else "$count saved notes",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF5B6470),
+            )
         }
     }
 }
@@ -322,14 +331,46 @@ private fun NoteCard(
         shape = RoundedCornerShape(22.dp),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(text = note.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(text = note.preview, color = Color(0xFF5B6470))
+            Text(
+                text = note.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = note.preview,
+                color = Color(0xFF5B6470),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 text = "Updated ${note.formattedUpdatedAt}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF7A8591),
             )
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun NoteEditorPreview() {
+    MaterialTheme {
+        NoteEditorScreen(
+            state = NoteEditorState(
+                id = "preview-id",
+                title = "Compose Multiplatform",
+                body = "This is a preview of the note editor. You can now see the title and the body which fills the available space."
+            ),
+            errorMessage = null,
+            onTitleChange = {},
+            onBodyChange = {},
+            onSave = {},
+            onDelete = {},
+            onCloseEditor = {},
+            onDismissError = {},
+        )
     }
 }
 
