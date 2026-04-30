@@ -35,6 +35,8 @@ pub struct CreateNoteRequest {
 pub struct UpdateNoteRequest {
     pub title: Option<String>,
     pub body: Option<String>,
+    #[serde(default)]
+    pub last_sync_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,12 +167,14 @@ mod tests {
         let update = UpdateNoteRequest {
             title: Some("Updated".into()),
             body: None,
+            last_sync_at: None,
         };
         assert!(validate_update_request(&update).is_ok());
 
         let empty_update = UpdateNoteRequest {
             title: None,
             body: None,
+            last_sync_at: None,
         };
         assert!(validate_update_request(&empty_update).is_err());
     }

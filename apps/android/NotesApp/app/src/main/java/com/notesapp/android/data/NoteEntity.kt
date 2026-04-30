@@ -12,6 +12,7 @@ data class NoteEntity(
     val body: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val lastSyncedAt: Long? = null,
 ) {
     fun toNote(): Note {
         return Note(
@@ -20,6 +21,7 @@ data class NoteEntity(
             body = body,
             createdAt = createdAt,
             updatedAt = updatedAt,
+            lastSyncedAt = lastSyncedAt,
         )
     }
 }
@@ -31,5 +33,6 @@ fun Note.toEntity(): NoteEntity {
         body = body,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        lastSyncedAt = lastSyncedAt,
     )
 }

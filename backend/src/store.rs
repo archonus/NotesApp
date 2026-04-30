@@ -164,6 +164,7 @@ mod tests {
                 UpdateNoteRequest {
                     title: Some("Updated note".into()),
                     body: None,
+                    last_sync_at: None,
                 },
             )
             .expect("update note");
@@ -192,6 +193,7 @@ mod tests {
                 UpdateNoteRequest {
                     title: Some("Second version".into()),
                     body: None,
+                    last_sync_at: None,
                 },
             )
             .expect("first update");
@@ -202,6 +204,7 @@ mod tests {
                 UpdateNoteRequest {
                     title: None,
                     body: Some("Updated content".into()),
+                    last_sync_at: None,
                 },
             )
             .expect("second update");

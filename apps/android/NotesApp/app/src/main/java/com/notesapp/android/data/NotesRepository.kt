@@ -22,7 +22,9 @@ class NotesRepository(
     val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
 
     suspend fun loadNotes(): List<Note> {
-        return localStore.readNotes().sortedByDescending { it.updatedAt }
+        val notes = localStore.readNotes().sortedByDescending { it.updatedAt }
+        computeSyncStatus(notes)
+        return notes
     }
 
     suspend fun saveNote(noteId: String?, title: String, body: String): List<Note> = withContext(Dispatchers.IO) {
@@ -92,7 +94,13 @@ class NotesRepository(
             }) {
                 is SyncResult.Success -> {
                     if (syncResult.note != null) {
-                        upsert(refreshed, syncResult.note)
+                        // Use backend-updated timestamp as lastSyncedAt; fall back to existing note's value
+                        val serverUpdated = syncResult.note.updatedAt
+                        val lastSynced = if (serverUpdated > 0L) serverUpdated else note.lastSyncedAt
+                        val noteWithSync = syncResult.note.copy(lastSyncedAt = lastSynced)
+                        upsert(refreshed, noteWithSync)
+                        // persist per-note last sync
+                        localStore.updateNote(noteWithSync)
                         changed = true
                     }
                 }
@@ -121,6 +129,7 @@ class NotesRepository(
                 UpdateNoteRequest(
                     title = note.title,
                     body = note.body,
+                    lastSyncAt = note.lastSyncedAt,
                 ),
             )
         }.fold(
@@ -156,6 +165,7 @@ class NotesRepository(
                     UpdateNoteRequest(
                         title = note.title,
                         body = note.body,
+                        lastSyncAt = note.lastSyncedAt,
                     ),
                 )
             }.fold(
@@ -176,6 +186,15 @@ class NotesRepository(
                 onFailure = { error -> SyncResult.Failure(error.message ?: "Failed to sync note") },
             )
         }
+    }
+
+    private fun computeSyncStatus(notes: List<Note>) {
+        // A note is considered unsynced when its local `updatedAt` is newer than its `lastSyncedAt`.
+        val hasUnsynced = notes.any { note ->
+            val last = note.lastSyncedAt ?: 0L
+            note.updatedAt > last
+        }
+        _syncStatus.value = if (hasUnsynced) SyncStatus.Unsynced else SyncStatus.Synced
     }
 
     private suspend fun syncDelete(noteId: String): SyncResult {

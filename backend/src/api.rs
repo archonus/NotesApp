@@ -104,6 +104,13 @@ async fn update_note(
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateNoteRequest>,
 ) -> Result<Json<Note>, (StatusCode, Json<ApiError>)> {
+    // Extract last_sync_at for processing (do not persist it).
+    let client_last_sync = payload.last_sync_at;
+    if let Some(ts) = client_last_sync {
+        // For now, we process it by logging; future merge logic can use this.
+        eprintln!("update_note: received last_sync_at={} for note {}", ts, id);
+    }
+
     state
         .store
         .update_note(id, payload)

@@ -48,6 +48,7 @@ class NotesApiClient(
                 JSONObject().apply {
                     put("title", request.title)
                     put("body", request.body)
+                    request.lastSyncAt?.let { put("last_sync_at", it) }
                 }.toString(),
             )
         }
@@ -110,6 +111,7 @@ class NotesApiClient(
             body = json.getString("body"),
             createdAt = json.getLong("created_at"),
             updatedAt = json.getLong("updated_at"),
+            lastSyncedAt = json.getLong("updated_at"),
         )
     }
 

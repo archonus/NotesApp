@@ -12,6 +12,7 @@ data class Note(
     val body: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val lastSyncedAt: Long? = null,
 ) {
     val preview: String
         get() {
@@ -46,6 +47,7 @@ data class CreateNoteRequest(
 data class UpdateNoteRequest(
     val title: String,
     val body: String,
+    val lastSyncAt: Long? = null,
 )
 
 data class ApiError(
