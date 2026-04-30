@@ -3,6 +3,7 @@ package com.notesapp.android.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,14 @@ fun SyncStatusIndicator(
             CircularProgressIndicator(
                 modifier = modifier.size(20.dp),
                 strokeWidth = 2.dp,
+            )
+        }
+        SyncStatus.Unsynced -> {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = "Not synced",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier.size(20.dp),
             )
         }
         is SyncStatus.Failed -> {

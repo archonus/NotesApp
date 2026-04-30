@@ -18,7 +18,7 @@ class NotesRepository(
 ) {
     private val localStore = NotesLocalStore(context)
 
-    private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Synced)
+    private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Unsynced)
     val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
 
     suspend fun loadNotes(): List<Note> {
@@ -26,9 +26,8 @@ class NotesRepository(
     }
 
     suspend fun saveNote(noteId: String?, title: String, body: String): List<Note> = withContext(Dispatchers.IO) {
-        val notes = localStore.readNotes().toMutableList()
         val timestamp = System.currentTimeMillis()
-        val existing = noteId?.let { id -> notes.firstOrNull { it.id == id } }
+        val existing = noteId?.let { localStore.readNote(it) }
         val note = Note(
             id = existing?.id ?: noteId ?: newNoteId(),
             title = title.trim(),
@@ -37,16 +36,13 @@ class NotesRepository(
             updatedAt = timestamp,
         )
 
-        upsert(notes, note)
-        localStore.writeNotes(notes.sortedByDescending { it.updatedAt })
+        localStore.createNote(note)
 
         _syncStatus.value = SyncStatus.Syncing
         when (val syncResult = syncNote(note)) {
             is SyncResult.Success -> {
                 if (syncResult.note != null) {
-                    val syncedNotes = localStore.readNotes().toMutableList()
-                    upsert(syncedNotes, syncResult.note)
-                    localStore.writeNotes(syncedNotes.sortedByDescending { it.updatedAt })
+                    localStore.createNote(syncResult.note)
                 }
                 _syncStatus.value = SyncStatus.Synced
             }
@@ -56,12 +52,11 @@ class NotesRepository(
             }
         }
 
-        localStore.readNotes().sortedByDescending { it.updatedAt }
+        loadNotes()
     }
 
     suspend fun deleteNote(noteId: String): List<Note> = withContext(Dispatchers.IO) {
-        val notes = localStore.readNotes().filterNot { it.id == noteId }.toMutableList()
-        localStore.writeNotes(notes.sortedByDescending { it.updatedAt })
+        localStore.deleteNoteById(noteId)
 
         _syncStatus.value = SyncStatus.Syncing
 
@@ -75,7 +70,7 @@ class NotesRepository(
             }
         }
 
-        notes.sortedByDescending { it.updatedAt }
+        loadNotes()
     }
 
     suspend fun syncNotes(notes: List<Note>) = withContext(Dispatchers.IO) {
