@@ -17,6 +17,8 @@ pub struct Note {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateNoteRequest {
+    #[serde(default)]
+    pub id: Option<Uuid>,
     pub title: String,
     pub body: String,
 }
@@ -139,12 +141,14 @@ mod tests {
     #[test]
     fn validates_create_and_update_requests() {
         let create = CreateNoteRequest {
+            id: None,
             title: "  Grocery list  ".into(),
             body: "  milk, eggs  ".into(),
         };
         assert!(validate_create_request(&create).is_ok());
 
         let invalid = CreateNoteRequest {
+            id: None,
             title: "   ".into(),
             body: "content".into(),
         };

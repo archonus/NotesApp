@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use anyhow::Context;
-use notes_backend::{api::{router, AppState}, store::NotesStore};
+use notes_backend::{api::{router, AppState}, db::Database, store::NotesStore};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
@@ -18,11 +18,15 @@ async fn main() -> anyhow::Result<()> {
         .parse()
         .with_context(|| format!("invalid BIND_ADDR value: {bind_addr}"))?;
 
-    let app_state = AppState::new(NotesStore::default());
+    let db_path = std::env::var("DB_PATH").unwrap_or_else(|_| "notes.db".to_string());
+    let db = Database::new(&db_path)
+        .with_context(|| format!("failed to initialize database at {db_path}"))?;
+    
+    let app_state = AppState::new(NotesStore::new(db));
     let app = router(app_state).layer(TraceLayer::new_for_http());
     let listener = TcpListener::bind(bind_addr).await?;
 
-    tracing::info!(%bind_addr, "notes backend listening");
+    tracing::info!(%bind_addr, db_path, "notes backend listening");
     axum::serve(listener, app).await?;
 
     Ok(())

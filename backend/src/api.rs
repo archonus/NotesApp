@@ -6,6 +6,7 @@ use axum::{
     Json, Router,
 };
 use notes_contract::{ApiError, CreateNoteRequest, Note, UpdateNoteRequest};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::store::{NotesStore, StoreError};
@@ -13,6 +14,12 @@ use crate::store::{NotesStore, StoreError};
 #[derive(Clone)]
 pub struct AppState {
     pub store: NotesStore,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NoteHistoryEntry {
+    pub version: i32,
+    pub note: Note,
 }
 
 impl AppState {
@@ -28,6 +35,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/notes/:id",
             get(get_note).put(update_note).delete(delete_note),
+        )
+        .route(
+            "/api/notes/:id/history",
+            get(get_note_history),
         )
         .with_state(state)
 }
@@ -85,12 +96,32 @@ async fn delete_note(
         .map_err(map_store_error)
 }
 
+async fn get_note_history(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<NoteHistoryEntry>>, (StatusCode, Json<ApiError>)> {
+    state
+        .store
+        .get_note_history(id)
+        .map(|history| {
+            let entries = history
+                .into_iter()
+                .map(|(version, note)| NoteHistoryEntry { version, note })
+                .collect();
+            Json(entries)
+        })
+        .map_err(map_store_error)
+}
+
 fn map_store_error(error: StoreError) -> (StatusCode, Json<ApiError>) {
     match error {
         StoreError::Validation(validation) => {
             api_error(StatusCode::BAD_REQUEST, validation.message().to_string())
         }
         StoreError::NotFound => api_error(StatusCode::NOT_FOUND, "note not found"),
+        StoreError::Database(msg) => {
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, format!("database error: {}", msg))
+        }
     }
 }
 
@@ -102,3 +133,4 @@ fn api_error(status: StatusCode, message: impl Into<String>) -> (StatusCode, Jso
         }),
     )
 }
+

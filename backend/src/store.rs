@@ -1,13 +1,15 @@
 use notes_contract::{validate_create_request, validate_update_request, CreateNoteRequest, Note, UpdateNoteRequest, ValidationError};
-use parking_lot::RwLock;
-use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
+use parking_lot::Mutex;
+
+use crate::db::Database;
 
 #[derive(Debug, Clone)]
 pub enum StoreError {
     Validation(ValidationError),
     NotFound,
+    Database(String),
 }
 
 impl From<ValidationError> for StoreError {
@@ -16,25 +18,35 @@ impl From<ValidationError> for StoreError {
     }
 }
 
-#[derive(Clone, Default)]
+impl From<anyhow::Error> for StoreError {
+    fn from(err: anyhow::Error) -> Self {
+        Self::Database(err.to_string())
+    }
+}
+
+#[derive(Clone)]
 pub struct NotesStore {
-    notes: Arc<RwLock<HashMap<Uuid, Note>>>,
+    db: Arc<Mutex<Database>>,
 }
 
 impl NotesStore {
+    pub fn new(db: Database) -> Self {
+        Self {
+            db: Arc::new(Mutex::new(db)),
+        }
+    }
+
     pub fn list_notes(&self) -> Vec<Note> {
-        let mut notes = self.notes.read().values().cloned().collect::<Vec<_>>();
-        notes.sort_by(|left, right| {
-            right
-                .updated_at
-                .cmp(&left.updated_at)
-                .then_with(|| right.created_at.cmp(&left.created_at))
-        });
-        notes
+        let db = self.db.lock();
+        db.list_notes()
+            .unwrap_or_default()
     }
 
     pub fn get_note(&self, id: Uuid) -> Option<Note> {
-        self.notes.read().get(&id).cloned()
+        let db = self.db.lock();
+        db.get_note(id)
+            .ok()
+            .flatten()
     }
 
     pub fn create_note(&self, request: CreateNoteRequest) -> Result<Note, StoreError> {
@@ -42,42 +54,52 @@ impl NotesStore {
 
         let timestamp = current_timestamp_millis();
         let note = Note {
-            id: Uuid::new_v4(),
+            id: request.id.unwrap_or_else(Uuid::new_v4),
             title: request.title.trim().to_string(),
             body: request.body.trim().to_string(),
             created_at: timestamp,
             updated_at: timestamp,
         };
 
-        self.notes.write().insert(note.id, note.clone());
+        let db = self.db.lock();
+        db.create_note(note.clone())?;
         Ok(note)
     }
 
     pub fn update_note(&self, id: Uuid, request: UpdateNoteRequest) -> Result<Note, StoreError> {
         validate_update_request(&request)?;
 
-        let mut notes = self.notes.write();
-        let existing = notes.get_mut(&id).ok_or(StoreError::NotFound)?;
+        let db = self.db.lock();
+        let existing = db.get_note(id)?
+            .ok_or(StoreError::NotFound)?;
 
-        if let Some(title) = request.title {
-            existing.title = title.trim().to_string();
-        }
+        let updated = Note {
+            id: existing.id,
+            title: request.title
+                .map(|t| t.trim().to_string())
+                .unwrap_or(existing.title),
+            body: request.body
+                .map(|b| b.trim().to_string())
+                .unwrap_or(existing.body),
+            created_at: existing.created_at,
+            updated_at: current_timestamp_millis(),
+        };
 
-        if let Some(body) = request.body {
-            existing.body = body.trim().to_string();
-        }
-
-        existing.updated_at = current_timestamp_millis();
-        Ok(existing.clone())
+        db.update_note(id, updated.clone())?;
+        Ok(updated)
     }
 
     pub fn delete_note(&self, id: Uuid) -> Result<(), StoreError> {
-        let removed = self.notes.write().remove(&id);
-        if removed.is_none() {
-            return Err(StoreError::NotFound);
-        }
-
+        let db = self.db.lock();
+        db.get_note(id)?
+            .ok_or(StoreError::NotFound)?;
+        db.delete_note(id)?;
         Ok(())
+    }
+
+    pub fn get_note_history(&self, id: Uuid) -> Result<Vec<(i32, Note)>, StoreError> {
+        let db = self.db.lock();
+        Ok(db.get_note_history(id)?)
     }
 }
 
@@ -89,12 +111,20 @@ fn current_timestamp_millis() -> i64 {
 mod tests {
     use super::*;
 
+    fn create_test_store() -> NotesStore {
+        use crate::db::Database;
+        let db = Database::new(":memory:").expect("failed to create in-memory database");
+        NotesStore::new(db)
+    }
+
     #[test]
     fn creates_lists_updates_and_deletes_notes() {
-        let store = NotesStore::default();
+
+        let store = create_test_store();
 
         let created = store
             .create_note(CreateNoteRequest {
+                id: None,
                 title: "Daily note".into(),
                 body: "Write one useful thing today".into(),
             })
@@ -116,5 +146,41 @@ mod tests {
 
         store.delete_note(created.id).expect("delete note");
         assert!(store.get_note(created.id).is_none());
+    }
+
+    #[test]
+    fn tracks_note_history() {
+        let store = create_test_store();
+
+        let note = store
+            .create_note(CreateNoteRequest {
+                id: None,
+                title: "First version".into(),
+                body: "Initial content".into(),
+            })
+            .expect("create note");
+
+        store
+            .update_note(
+                note.id,
+                UpdateNoteRequest {
+                    title: Some("Second version".into()),
+                    body: None,
+                },
+            )
+            .expect("first update");
+
+        store
+            .update_note(
+                note.id,
+                UpdateNoteRequest {
+                    title: None,
+                    body: Some("Updated content".into()),
+                },
+            )
+            .expect("second update");
+
+        let history = store.get_note_history(note.id).expect("get history");
+        assert_eq!(history.len(), 3); // Creation + 2 updates
     }
 }
