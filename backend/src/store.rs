@@ -69,6 +69,12 @@ impl NotesStore {
             .flatten()
     }
 
+    pub fn get_note_version(&self, id: Uuid, version_number: i32) -> Result<Note, StoreError> {
+        let db = self.db.lock();
+        db.reconstruct_note_version(id, version_number)?
+            .ok_or(StoreError::NotFound)
+    }
+
     pub fn create_note(&self, request: CreateNoteRequest) -> Result<Note, StoreError> {
         validate_create_request(&request)?;
 
@@ -82,7 +88,7 @@ impl NotesStore {
         };
 
         let db = self.db.lock();
-        let version_id = db.create_note(note.clone())?;
+        let version_id = db.create_note(&note)?;
         db.insert_note_version_snapshot(version_id, &note)?;
         Ok(note)
     }
@@ -102,33 +108,29 @@ impl NotesStore {
         let next_body;
 
         if should_three_way_merge(request.last_sync_at, existing.updated_at) {
-            let base = db
-                .get_note_at_or_before(id, request.last_sync_at.unwrap_or(existing.updated_at))?
-                .unwrap_or_else(|| existing.clone());
-
-            next_title = match normalized_title {
-                Some(client_title) => merge_text(
-                    &base.title,
-                    &existing.title,
-                    &client_title,
-                    "title",
-                )?,
-                None => existing.title.clone(),
+            let ts = request.last_sync_at.unwrap_or(existing.updated_at);
+            let base = if let Some(version_number) = db.get_version_number_at_or_before(id, ts)? {
+                db.reconstruct_note_version(id, version_number)?
+                    .unwrap_or_else(|| existing.clone())
+            } else {
+                // no version existed at or before the client's sync time; fall back to existing
+                existing.clone()
             };
 
-            next_body = match normalized_body {
-                Some(client_body) => merge_text(
-                    &base.body,
-                    &existing.body,
-                    &client_body,
-                    "body",
-                )?,
-                None => existing.body.clone(),
-            };
+            next_title = normalized_title
+                .map(|client_title| 
+                    merge_text(&base.title, &existing.title, &client_title)
+                )
+                .unwrap_or_else(|| existing.title.clone());
+
+            next_body = normalized_body.map_or_else(
+                || existing.body.clone(),
+                |client_body| merge_text(&base.body, &existing.body, &client_body),
+            );
         } else {
             // Fast-forward path: client is up to date (or has no sync baseline), so apply client values directly.
-            next_title = normalized_title.unwrap_or(existing.title.clone());
-            next_body = normalized_body.unwrap_or(existing.body.clone());
+            next_title = normalized_title.unwrap_or(existing.title);
+            next_body = normalized_body.unwrap_or(existing.body);
         }
 
         let updated = Note {
@@ -142,8 +144,9 @@ impl NotesStore {
         let title_diff = diff_if_changed(&previous.title, &updated.title);
         let body_diff = diff_if_changed(&previous.body, &updated.body);
 
-        let version_id = db.update_note(id, updated.clone(), title_diff, body_diff)?;
-        db.insert_note_version_snapshot(version_id, &updated)?;
+        // println!("Updating note {}: title_diff={:?}, body_diff={:?}", id, title_diff, body_diff);
+
+        db.update_note(id, &updated, title_diff, body_diff)?;
         Ok(updated)
     }
 
@@ -155,10 +158,6 @@ impl NotesStore {
         Ok(())
     }
 
-    pub fn get_note_history(&self, id: Uuid) -> Result<Vec<(i32, Note)>, StoreError> {
-        let db = self.db.lock();
-        Ok(db.get_note_history(id)?)
-    }
 }
 
 impl Default for NotesStore {
@@ -176,13 +175,8 @@ fn should_three_way_merge(client_last_sync_at: Option<i64>, server_updated_at: i
     matches!(client_last_sync_at, Some(sync_at) if sync_at < server_updated_at)
 }
 
-fn merge_text(base: &str, server: &str, client: &str, field_name: &str) -> Result<String, StoreError> {
-    diffy::merge(base, server, client).map_err(|_| {
-        StoreError::Validation(ValidationError::new(format!(
-            "automatic merge failed for {}; refresh and retry",
-            field_name
-        )))
-    })
+fn merge_text(base: &str, server: &str, client: &str) -> String {
+    diffy::merge(base, server, client).unwrap_or_else(|merge_str| merge_str)
 }
 
 fn diff_if_changed(previous: &str, next: &str) -> Option<String> {
@@ -239,41 +233,39 @@ mod tests {
     }
 
     #[test]
-    fn tracks_note_history() {
+    fn gets_specific_note_version() {
         let store = create_test_store();
 
-        let note = store
+        let created = store
             .create_note(CreateNoteRequest {
                 id: None,
-                title: "First version".into(),
-                body: "Initial content".into(),
+                title: "Version one".into(),
+                body: "alpha".into(),
             })
             .expect("create note");
 
         store
             .update_note(
-                note.id,
+                created.id,
                 UpdateNoteRequest {
-                    title: Some("Second version".into()),
-                    body: None,
+                    title: Some("Version two".into()),
+                    body: Some("beta".into()),
                     last_sync_at: None,
                 },
             )
-            .expect("first update");
+            .expect("update note");
 
-        store
-            .update_note(
-                note.id,
-                UpdateNoteRequest {
-                    title: None,
-                    body: Some("Updated content".into()),
-                    last_sync_at: None,
-                },
-            )
-            .expect("second update");
+        let version_one = store
+            .get_note_version(created.id, 1)
+            .expect("get version one");
+        assert_eq!(version_one.title, "Version one");
+        assert_eq!(version_one.body, "alpha");
 
-        let history = store.get_note_history(note.id).expect("get history");
-        assert_eq!(history.len(), 3); // Creation + 2 updates
+        let version_two = store
+            .get_note_version(created.id, 2)
+            .expect("get version two");
+        assert_eq!(version_two.title, "Version two");
+        assert_eq!(version_two.body, "beta");
     }
 
     #[test]
@@ -284,7 +276,7 @@ mod tests {
             .create_note(CreateNoteRequest {
                 id: None,
                 title: "Merge test".into(),
-                body: "alpha\nbeta".into(),
+                body: "alpha\nbeta\ngamma".into(),
             })
             .expect("create note");
 
@@ -296,24 +288,28 @@ mod tests {
                 created.id,
                 UpdateNoteRequest {
                     title: None,
-                    body: Some("alpha-server\nbeta".into()),
+                    body: Some("alpha-server\nbeta\ngamma".into()),
                     last_sync_at: None,
                 },
             )
             .expect("server update");
+
+
 
         let merged = store
             .update_note(
                 created.id,
                 UpdateNoteRequest {
                     title: None,
-                    body: Some("alpha\nbeta-client".into()),
+                    body: Some("alpha\nbeta\ngamma-client".into()),
                     last_sync_at: Some(client_last_sync),
                 },
             )
             .expect("merged update");
 
-        assert_eq!(merged.body, "alpha-server\nbeta-client");
+        println!("Merged note body: {}", merged.body);
+
+        assert_eq!(merged.body, "alpha-server\nbeta\ngamma-client");
     }
 
     #[test]

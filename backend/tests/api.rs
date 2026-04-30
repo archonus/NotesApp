@@ -149,3 +149,68 @@ async fn lists_note_ids_through_http() {
     assert!(ids.contains(&first_note.id));
     assert!(ids.contains(&second_note.id));
 }
+
+#[tokio::test]
+async fn gets_specific_note_version_through_http() {
+    let app = router(AppState::new(NotesStore::default()));
+
+    let create_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/notes")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"title": "One", "body": "First"}).to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(create_response.status(), StatusCode::CREATED);
+
+    let bytes = create_response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    let created: notes_contract::Note = serde_json::from_slice(&bytes).expect("note payload");
+
+    let update_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/notes/{}", created.id))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"title": "Two", "body": "Second"}).to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(update_response.status(), StatusCode::OK);
+
+    let version_response = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/notes/{}/versions/1", created.id))
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(version_response.status(), StatusCode::OK);
+
+    let bytes = version_response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+
+    let version: notes_contract::Note = serde_json::from_slice(&bytes).expect("version payload");
+    assert_eq!(version.title, "One");
+    assert_eq!(version.body, "First");
+}

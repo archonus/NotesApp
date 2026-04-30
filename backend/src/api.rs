@@ -6,7 +6,6 @@ use axum::{
     Json, Router,
 };
 use notes_contract::{ApiError, CreateNoteRequest, Note, NoteMetadata, UpdateNoteRequest};
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::store::{NotesStore, StoreError};
@@ -14,12 +13,6 @@ use crate::store::{NotesStore, StoreError};
 #[derive(Clone)]
 pub struct AppState {
     pub store: NotesStore,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NoteHistoryEntry {
-    pub version: i32,
-    pub note: Note,
 }
 
 impl AppState {
@@ -39,8 +32,8 @@ pub fn router(state: AppState) -> Router {
             get(get_note).put(update_note).delete(delete_note),
         )
         .route(
-            "/api/notes/:id/history",
-            get(get_note_history),
+            "/api/notes/:id/versions/:version_number",
+            get(get_note_version),
         )
         .with_state(state)
 }
@@ -129,20 +122,14 @@ async fn delete_note(
         .map_err(map_store_error)
 }
 
-async fn get_note_history(
+async fn get_note_version(
     State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<Vec<NoteHistoryEntry>>, (StatusCode, Json<ApiError>)> {
+    Path((id, version_number)): Path<(Uuid, i32)>,
+) -> Result<Json<Note>, (StatusCode, Json<ApiError>)> {
     state
         .store
-        .get_note_history(id)
-        .map(|history| {
-            let entries = history
-                .into_iter()
-                .map(|(version, note)| NoteHistoryEntry { version, note })
-                .collect();
-            Json(entries)
-        })
+        .get_note_version(id, version_number)
+        .map(Json)
         .map_err(map_store_error)
 }
 
