@@ -1,7 +1,8 @@
 import Foundation
 
 enum SyncStatus: Equatable {
-    case syncing
     case synced
+    case syncing
+    case unsynced
     case failed(String)
 }

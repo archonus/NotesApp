@@ -28,7 +28,14 @@ The backend keeps notes in memory and exposes JSON endpoints for CRUD operations
 
 ### Rust backend
 
-Run locally with Cargo:
+Build and test with Bazel:
+
+```bash
+bazel test //backend/...
+bazel build //backend:notes-backend
+```
+
+Alternatively, run locally with Cargo for faster iteration:
 
 ```bash
 cargo test
@@ -37,21 +44,47 @@ cargo run -p notes-backend
 
 The backend binds to `127.0.0.1:8080` by default. Set `BIND_ADDR` to change it.
 
+### Android app
+
+Build the Android app with Bazel:
+
+```bash
+bazel build //apps/android/NotesApp:notes_app
+```
+
+To build a release APK:
+
+```bash
+bazel build //apps/android/NotesApp:notes_app_release
+```
+
+The Android app runs in an emulator or on a device. It is configured to reach the backend at `http://10.0.2.2:8080` (emulator loopback) by default; adjust `BACKEND_URL` in the Gradle configuration to point to your backend address.
+
 ### iOS app
 
-The client is set up as a Bazel-built SwiftUI app. On macOS with the Apple toolchain installed, the intended build entry point is:
+Build the iOS app with Bazel:
 
 ```bash
 bazel build //apps/ios/NotesApp:notes_app
 ```
 
-To run it in Xcode, point the app at the backend base URL `http://127.0.0.1:8080`.
+To run in the simulator, use:
+
+```bash
+bazel run //apps/ios/NotesApp:notes_app
+```
+
+When running the app, configure it to reach the backend at `http://127.0.0.1:8080`. If running in a simulator, this loopback address reaches the local machine.
 
 ## Bazel
 
-Bazel is wired in through `MODULE.bazel`, `.bazelrc`, and the BUILD files under `backend`, `shared`, and `apps/ios/NotesApp`.
+Bazel is wired in through `MODULE.bazel`, `.bazelrc`, and BUILD files throughout the workspace for all three platforms:
 
-The Bazel setup assumes the standard `rules_rust` and `rules_apple` module ecosystem. The Rust code is fully testable with Cargo as well, which keeps the feedback loop fast in this environment.
+- **Rust backend**: Built and tested entirely through Bazel using `rules_rust`.
+- **Android app**: Built through Bazel using `rules_android` and Gradle integration.
+- **iOS app**: Built through Bazel using `rules_apple`.
+
+The Rust code is also fully testable with Cargo for fast local iteration. Android and iOS builds require their respective toolchains (Android SDK/NDK and Xcode) to be installed.
 
 ## Assumptions and Limitations
 

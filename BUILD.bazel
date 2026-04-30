@@ -1,0 +1,42 @@
+# Root BUILD.bazel for platform configuration
+
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+
+constraint_setting(
+    name = "os",
+    default_constraint_value = ":linux",
+)
+
+constraint_value(
+    name = "linux",
+    constraint_setting = ":os",
+)
+
+constraint_value(
+    name = "macos",
+    constraint_setting = ":os",
+)
+
+platform(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+platform(
+    name = "macos_arm64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:arm64",
+    ],
+)
+
+platform(
+    name = "macos_x86_64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:x86_64",
+    ],
+)

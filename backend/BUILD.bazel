@@ -4,6 +4,7 @@ rust_library(
     name = "notes_backend_lib",
     srcs = [
         "src/api.rs",
+        "src/db.rs",
         "src/lib.rs",
         "src/store.rs",
     ],
@@ -14,6 +15,8 @@ rust_library(
         "@crate_index//:axum",
         "@crate_index//:chrono",
         "@crate_index//:parking_lot",
+        "@crate_index//:rusqlite",
+        "@crate_index//:serde",
         "@crate_index//:serde_json",
         "@crate_index//:tracing",
         "@crate_index//:uuid",
@@ -31,5 +34,6 @@ rust_binary(
         "@crate_index//:tokio",
         "@crate_index//:tower_http",
         "@crate_index//:tracing_subscriber",
+        "@crate_index//:tracing_appender",
     ],
 )

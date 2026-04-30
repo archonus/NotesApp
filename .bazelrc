@@ -1,5 +1,23 @@
 common --enable_bzlmod
+
+# Build settings
 build --color=yes
 build --curses=yes
 build --show_timestamps
- test --test_output=errors
+build --verbose_failures
+
+# Test settings
+test --test_output=errors
+test --test_summary=short
+
+# Rust settings
+build:rust --aspects=@crate_universe//crate_universe:aspects.bzl%crate_aspect
+
+# Android settings (requires ANDROID_HOME and ANDROID_NDK_HOME environment variables)
+# Set these in your local .bazelrc.local or via command line:
+# --android_sdk_repository=androidsdk
+# --android_ndk_repository=androidndk
+
+# iOS settings for macOS
+build:ios --apple_platform_type=ios
+build:ios --ios_minimum_os=17.0
