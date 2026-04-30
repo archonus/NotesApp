@@ -78,9 +78,18 @@ class NotesRepository(
         val refreshed = notes.toMutableList()
         val errors = mutableListOf<String>()
         var changed = false
+        val remoteNoteIds = runCatching {
+            client.getNotesMetadata().map { it.id }.toSet()
+        }.getOrElse {
+            emptySet()
+        }
 
         for (note in notes) {
-            when (val syncResult = syncNote(note)) {
+            when (val syncResult = if (remoteNoteIds.isEmpty()) {
+                syncNote(note)
+            } else {
+                syncNote(note, remoteNoteIds)
+            }) {
                 is SyncResult.Success -> {
                     if (syncResult.note != null) {
                         upsert(refreshed, syncResult.note)
@@ -137,6 +146,36 @@ class NotesRepository(
                 }
             },
         )
+    }
+
+    private suspend fun syncNote(note: Note, remoteNoteIds: Set<String>): SyncResult {
+        return if (remoteNoteIds.contains(note.id)) {
+            runCatching {
+                client.updateNote(
+                    note.id,
+                    UpdateNoteRequest(
+                        title = note.title,
+                        body = note.body,
+                    ),
+                )
+            }.fold(
+                onSuccess = { synced -> SyncResult.Success(synced) },
+                onFailure = { error -> SyncResult.Failure(error.message ?: "Failed to sync note") },
+            )
+        } else {
+            runCatching {
+                client.createNote(
+                    CreateNoteRequest(
+                        id = note.id,
+                        title = note.title,
+                        body = note.body,
+                    ),
+                )
+            }.fold(
+                onSuccess = { created -> SyncResult.Success(created) },
+                onFailure = { error -> SyncResult.Failure(error.message ?: "Failed to sync note") },
+            )
+        }
     }
 
     private suspend fun syncDelete(noteId: String): SyncResult {

@@ -23,13 +23,18 @@ data class Note(
             }
         }
 
-    val formattedUpdatedAt: String
-        get() {
-            val instant = Instant.ofEpochMilli(updatedAt)
-            val formatter = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault())
-                .withZone(ZoneId.systemDefault())
-            return formatter.format(instant)
-        }
+    val formattedUpdatedAt: String get() = updatedAt.formatTimestamp()
+    val formattedCreatedAt: String get() = createdAt.formatTimestamp()
+}
+
+data class NoteMetadata(
+    val id: String,
+    val title: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+) {
+    val formattedUpdatedAt: String get() = updatedAt.formatTimestamp()
+    val formattedCreatedAt: String get() = createdAt.formatTimestamp()
 }
 
 data class CreateNoteRequest(
@@ -48,3 +53,10 @@ data class ApiError(
 )
 
 fun newNoteId(): String = UUID.randomUUID().toString()
+
+private fun Long.formatTimestamp(): String {
+    val instant = Instant.ofEpochMilli(this)
+    val formatter = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault())
+        .withZone(ZoneId.systemDefault())
+    return formatter.format(instant)
+}
