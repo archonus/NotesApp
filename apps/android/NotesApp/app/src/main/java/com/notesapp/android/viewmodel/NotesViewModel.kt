@@ -127,6 +127,34 @@ class NotesViewModel(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
+    fun syncNow() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingNow = true, errorMessage = null) }
+
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val notesSnapshot = repository.loadNotes()
+                    repository.syncNotes(notesSnapshot)
+                    repository.loadNotes()
+                }
+            }.onSuccess { syncedNotes ->
+                _uiState.update {
+                    it.copy(
+                        notes = syncedNotes,
+                        isSyncingNow = false,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSyncingNow = false,
+                        errorMessage = error.toUserMessage(),
+                    )
+                }
+            }
+        }
+    }
+
     private fun loadNotes() {
         viewModelScope.launch {
             val notes = withContext(Dispatchers.IO) {

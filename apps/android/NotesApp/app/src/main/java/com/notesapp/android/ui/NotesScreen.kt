@@ -52,6 +52,7 @@ fun NotesRoute(
         state = state,
         onAddNote = viewModel::openNewNote,
         onNoteClick = viewModel::openNote,
+        onSyncNow = viewModel::syncNow,
         onTitleChange = viewModel::updateEditorTitle,
         onBodyChange = viewModel::updateEditorBody,
         onSave = viewModel::saveEditor,
@@ -66,6 +67,7 @@ fun NotesScreen(
     state: NotesUiState,
     onAddNote: () -> Unit,
     onNoteClick: (Note) -> Unit,
+    onSyncNow: () -> Unit,
     onTitleChange: (String) -> Unit,
     onBodyChange: (String) -> Unit,
     onSave: () -> Unit,
@@ -91,6 +93,7 @@ fun NotesScreen(
                 state = state,
                 onAddNote = onAddNote,
                 onNoteClick = onNoteClick,
+                onSyncNow = onSyncNow,
                 onDismissError = onDismissError,
             )
         } else {
@@ -111,6 +114,7 @@ private fun NotesListScreen(
     state: NotesUiState,
     onAddNote: () -> Unit,
     onNoteClick: (Note) -> Unit,
+    onSyncNow: () -> Unit,
     onDismissError: () -> Unit,
 ) {
     Scaffold(
@@ -135,7 +139,9 @@ private fun NotesListScreen(
                 NotesHeader(
                     count = state.notes.size,
                     isLoading = state.isLoading,
-                                   syncStatus = state.syncStatus,
+                    isSyncingNow = state.isSyncingNow,
+                    syncStatus = state.syncStatus,
+                    onSyncNow = onSyncNow,
                 )
             }
             if (state.notes.isEmpty()) {
@@ -250,13 +256,18 @@ private fun HeroCard(count: Int) {
 private fun NotesHeader(
     count: Int,
     isLoading: Boolean,
+    isSyncingNow: Boolean,
     syncStatus: SyncStatus,
+    onSyncNow: () -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = "Saved notes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(text = if (isLoading) "Loading local cache..." else "$count notes", color = Color(0xFF5B6470))
             SyncStatusIndicator(syncStatus = syncStatus)
+        }
+        TextButton(onClick = onSyncNow, enabled = !isSyncingNow && !isLoading) {
+            Text(if (isSyncingNow) "Syncing..." else "Sync now")
         }
     }
 }
@@ -335,6 +346,7 @@ private fun NotesScreenPreview() {
         ),
         onAddNote = {},
         onNoteClick = {},
+        onSyncNow = {},
         onTitleChange = {},
         onBodyChange = {},
         onSave = {},

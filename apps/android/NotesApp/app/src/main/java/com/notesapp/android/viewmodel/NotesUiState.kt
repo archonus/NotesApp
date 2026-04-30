@@ -12,6 +12,7 @@ data class NoteEditorState(
 data class NotesUiState(
     val notes: List<Note> = emptyList(),
     val isLoading: Boolean = false,
+    val isSyncingNow: Boolean = false,
     val editor: NoteEditorState? = null,
     val errorMessage: String? = null,
     val syncStatus: SyncStatus = SyncStatus.Synced,
