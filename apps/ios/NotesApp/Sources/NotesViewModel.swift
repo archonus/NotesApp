@@ -58,7 +58,6 @@ final class NotesViewModel: ObservableObject {
             }
         } catch {
             updateState {
-                $0.errorMessage = error.localizedDescription
                 $0.syncStatus = .failed(error.localizedDescription)
             }
         }
@@ -146,14 +145,10 @@ final class NotesViewModel: ObservableObject {
             updateState {
                 $0.notes = snapshot.notes
                 $0.syncStatus = syncStatus.isFailure ? syncStatus : snapshot.syncStatus
-                if case .failed(let message) = syncStatus {
-                    $0.errorMessage = message
-                }
             }
         } catch {
             updateState {
                 $0.syncStatus = .failed(error.localizedDescription)
-                $0.errorMessage = error.localizedDescription
             }
         }
     }

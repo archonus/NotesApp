@@ -29,10 +29,7 @@ class NotesViewModel(
         viewModelScope.launch {
             repository.syncStatus.collectLatest { syncStatus ->
                 _uiState.update { state ->
-                    state.copy(
-                        syncStatus = syncStatus,
-                        errorMessage = (syncStatus as? SyncStatus.Failed)?.error ?: state.errorMessage,
-                    )
+                    state.copy(syncStatus = syncStatus)
                 }
             }
         }
@@ -155,7 +152,7 @@ class NotesViewModel(
                 _uiState.update {
                     it.copy(
                         isSyncingNow = false,
-                        errorMessage = error.toUserMessage(),
+
                     )
                 }
             }

@@ -51,19 +51,11 @@ fun SyncStatusIndicator(
                     strokeWidth = 2.dp,
                 )
             }
-            SyncStatus.Unsynced -> {
+            SyncStatus.Unsynced, is SyncStatus.Failed -> {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Not synced. Tap to sync now.",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            is SyncStatus.Failed -> {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Sync failed. Tap to retry.",
-                    tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(20.dp),
                 )
             }

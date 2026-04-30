@@ -22,12 +22,9 @@ struct SyncStatusIndicator: View {
                     ProgressView()
                         .progressViewStyle(.circular)
                         .tint(.secondary)
-                case .unsynced:
+                case .unsynced, .failed:
                     Image(systemName: "arrow.clockwise")
                         .foregroundStyle(.secondary)
-                case .failed:
-                    Image(systemName: "xmark")
-                        .foregroundStyle(.red)
                 }
             }
             .font(.caption.weight(.semibold))
