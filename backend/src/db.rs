@@ -47,6 +47,11 @@ impl Database {
         Ok(())
     }
 
+    pub fn is_live(&self) -> Result<bool> {
+        let probe: i64 = self.conn.query_row("SELECT 1", [], |row| row.get(0))?;
+        Ok(probe == 1)
+    }
+
     pub fn list_notes(&self) -> Result<Vec<Note>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, title, body, created_at, updated_at FROM notes ORDER BY updated_at DESC, created_at DESC"
@@ -64,6 +69,20 @@ impl Database {
         .collect::<rusqlite::Result<Vec<_>>>()?;
         
         Ok(notes)
+    }
+
+    pub fn list_note_ids(&self) -> Result<Vec<Uuid>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM notes ORDER BY updated_at DESC, created_at DESC",
+        )?;
+
+        let note_ids = stmt
+            .query_map([], |row| {
+                Ok(Uuid::parse_str(&row.get::<_, String>(0)?).unwrap())
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        Ok(note_ids)
     }
 
     pub fn get_note(&self, id: Uuid) -> Result<Option<Note>> {

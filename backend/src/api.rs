@@ -32,6 +32,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/api/notes", get(list_notes).post(create_note))
+        .route("/api/notes/ids", get(list_note_ids))
         .route(
             "/api/notes/:id",
             get(get_note).put(update_note).delete(delete_note),
@@ -43,12 +44,32 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn healthz() -> impl IntoResponse {
-    Json(serde_json::json!({"status": "ok"}))
+async fn healthz(State(state): State<AppState>) -> impl IntoResponse {
+    let db_live = state.store.is_database_live();
+    let status = if db_live { "ok" } else { "degraded" };
+    let status_code = if db_live {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+
+    (
+        status_code,
+        Json(serde_json::json!({
+            "status": status,
+            "database": {
+                "live": db_live
+            }
+        })),
+    )
 }
 
 async fn list_notes(State(state): State<AppState>) -> Json<Vec<Note>> {
     Json(state.store.list_notes())
+}
+
+async fn list_note_ids(State(state): State<AppState>) -> Json<Vec<Uuid>> {
+    Json(state.store.list_note_ids())
 }
 
 async fn get_note(

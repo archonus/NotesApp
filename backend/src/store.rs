@@ -42,6 +42,17 @@ impl NotesStore {
             .unwrap_or_default()
     }
 
+    pub fn list_note_ids(&self) -> Vec<Uuid> {
+        let db = self.db.lock();
+        db.list_note_ids()
+            .unwrap_or_default()
+    }
+
+    pub fn is_database_live(&self) -> bool {
+        let db = self.db.lock();
+        db.is_live().unwrap_or(false)
+    }
+
     pub fn get_note(&self, id: Uuid) -> Option<Note> {
         let db = self.db.lock();
         db.get_note(id)
@@ -103,6 +114,13 @@ impl NotesStore {
     }
 }
 
+impl Default for NotesStore {
+    fn default() -> Self {
+        let db = Database::new(":memory:").expect("failed to create in-memory database");
+        Self::new(db)
+    }
+}
+
 fn current_timestamp_millis() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -131,6 +149,7 @@ mod tests {
             .expect("create note");
 
         assert_eq!(store.list_notes().len(), 1);
+        assert_eq!(store.list_note_ids().len(), 1);
         assert_eq!(store.get_note(created.id).unwrap().title, "Daily note");
 
         let updated = store
@@ -146,6 +165,7 @@ mod tests {
 
         store.delete_note(created.id).expect("delete note");
         assert!(store.get_note(created.id).is_none());
+        assert!(store.list_note_ids().is_empty());
     }
 
     #[test]
