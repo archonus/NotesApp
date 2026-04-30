@@ -23,6 +23,11 @@ class NotesApiClient(
         parseNotesMetadata(connection.getResponseBody())
     }
 
+    suspend fun getNote(id: String): Note = withContext(Dispatchers.IO) {
+        val connection = openConnection("api/notes/$id")
+        parseNote(connection.getResponseBody())
+    }
+
     suspend fun createNote(request: CreateNoteRequest): Note = withContext(Dispatchers.IO) {
         val connection = openConnection("api/notes", "POST")
         connection.doOutput = true

@@ -5,9 +5,10 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [NoteEntity::class], version = 1)
+@Database(entities = [NoteEntity::class, SyncActionEntity::class], version = 2)
 abstract class NotesDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
+    abstract fun syncActionDao(): SyncActionDao
 
     companion object {
         @Volatile
@@ -19,7 +20,10 @@ abstract class NotesDatabase : RoomDatabase() {
                     context.applicationContext,
                     NotesDatabase::class.java,
                     "notes_database"
-                ).build().also { instance = it }
+                )
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { instance = it }
             }
         }
     }

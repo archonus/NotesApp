@@ -142,7 +142,7 @@ class NotesViewModel(
             runCatching {
                 withContext(Dispatchers.IO) {
                     val notesSnapshot = repository.loadNotes()
-                    repository.syncNotes(notesSnapshot)
+                    repository.syncNotes(notesSnapshot, force = true)
                     repository.loadNotes()
                 }
             }.onSuccess { syncedNotes ->

@@ -46,10 +46,12 @@ class NotesRepository(
                 if (syncResult.note != null) {
                     localStore.createNote(syncResult.note)
                 }
+                localStore.clearAllSyncActionsForNote(note.id)
                 _syncStatus.value = SyncStatus.Synced
             }
 
             is SyncResult.Failure -> {
+                localStore.recordFailedSyncAction(note.id, SyncActionEntity.TYPE_UPDATE)
                 _syncStatus.value = SyncStatus.Failed(syncResult.errorMessage)
             }
         }
@@ -64,10 +66,12 @@ class NotesRepository(
 
         when (val syncResult = syncDelete(noteId)) {
             is SyncResult.Success -> {
+                localStore.clearAllSyncActionsForNote(noteId)
                 _syncStatus.value = SyncStatus.Synced
             }
 
             is SyncResult.Failure -> {
+                localStore.recordFailedSyncAction(noteId, SyncActionEntity.TYPE_DELETE)
                 _syncStatus.value = SyncStatus.Failed(syncResult.errorMessage)
             }
         }
@@ -75,44 +79,67 @@ class NotesRepository(
         loadNotes()
     }
 
-    suspend fun syncNotes(notes: List<Note>) = withContext(Dispatchers.IO) {
+    suspend fun syncNotes(notes: List<Note>, force: Boolean = false) = withContext(Dispatchers.IO) {
         _syncStatus.value = SyncStatus.Syncing
-        val refreshed = notes.toMutableList()
         val errors = mutableListOf<String>()
-        var changed = false
-        val remoteNoteIds = runCatching {
-            client.getNotesMetadata().map { it.id }.toSet()
+
+        retryPendingActions(force)
+
+        val remoteMetadata = runCatching {
+            client.getNotesMetadata()
         }.getOrElse {
-            emptySet()
+            _syncStatus.value = SyncStatus.Failed(it.message ?: "Failed to fetch metadata")
+            return@withContext
         }
 
-        for (note in notes) {
-            when (val syncResult = if (remoteNoteIds.isEmpty()) {
-                syncNote(note)
-            } else {
-                syncNote(note, remoteNoteIds)
-            }) {
-                is SyncResult.Success -> {
-                    if (syncResult.note != null) {
-                        // Use backend-updated timestamp as lastSyncedAt; fall back to existing note's value
-                        val serverUpdated = syncResult.note.updatedAt
-                        val lastSynced = if (serverUpdated > 0L) serverUpdated else note.lastSyncedAt
-                        val noteWithSync = syncResult.note.copy(lastSyncedAt = lastSynced)
-                        upsert(refreshed, noteWithSync)
-                        // persist per-note last sync
-                        localStore.updateNote(noteWithSync)
-                        changed = true
-                    }
-                }
+        val remoteIds = remoteMetadata.map { it.id }.toSet()
+        val localNotes = notes.associateBy { it.id }
 
-                is SyncResult.Failure -> {
-                    errors.add("${note.title.ifBlank { note.id }}: ${syncResult.errorMessage}")
+        // 1. Process notes that exist remotely (updates or downloads)
+        for (remote in remoteMetadata) {
+            val local = localNotes[remote.id]
+            if (local == null || remote.updatedAt > local.updatedAt) {
+                // Server is newer or local doesn't exist - Download
+                runCatching { client.getNote(remote.id) }.fold(
+                    onSuccess = { remoteNote ->
+                        localStore.createNote(remoteNote)
+                        localStore.clearAllSyncActionsForNote(remote.id)
+                    },
+                    onFailure = { errors.add("Download ${remote.title}: ${it.message}") }
+                )
+            } else if (local.updatedAt > (local.lastSyncedAt ?: 0L)) {
+                // Local is newer than its last sync - Upload
+                when (val result = syncNote(local)) {
+                    is SyncResult.Success -> {
+                        result.note?.let {
+                            localStore.updateNote(it)
+                        }
+                        localStore.clearAllSyncActionsForNote(local.id)
+                    }
+                    is SyncResult.Failure -> {
+                        localStore.recordFailedSyncAction(local.id, SyncActionEntity.TYPE_UPDATE)
+                        errors.add("Upload ${local.title}: ${result.errorMessage}")
+                    }
                 }
             }
         }
 
-        if (changed) {
-            localStore.writeNotes(refreshed.sortedByDescending { it.updatedAt })
+        // 2. Process local-only notes (newly created offline)
+        for (local in notes) {
+            if (!remoteIds.contains(local.id) && local.lastSyncedAt == null) {
+                when (val result = syncNote(local)) {
+                    is SyncResult.Success -> {
+                        result.note?.let {
+                            localStore.updateNote(it)
+                        }
+                        localStore.clearAllSyncActionsForNote(local.id)
+                    }
+                    is SyncResult.Failure -> {
+                        localStore.recordFailedSyncAction(local.id, SyncActionEntity.TYPE_UPDATE)
+                        errors.add("Create ${local.title}: ${result.errorMessage}")
+                    }
+                }
+            }
         }
 
         _syncStatus.value = if (errors.isEmpty()) {
@@ -156,35 +183,43 @@ class NotesRepository(
             },
         )
     }
+    
 
-    private suspend fun syncNote(note: Note, remoteNoteIds: Set<String>): SyncResult {
-        return if (remoteNoteIds.contains(note.id)) {
-            runCatching {
-                client.updateNote(
-                    note.id,
-                    UpdateNoteRequest(
-                        title = note.title,
-                        body = note.body,
-                        lastSyncAt = note.lastSyncedAt,
-                    ),
-                )
-            }.fold(
-                onSuccess = { synced -> SyncResult.Success(synced) },
-                onFailure = { error -> SyncResult.Failure(error.message ?: "Failed to sync note") },
-            )
-        } else {
-            runCatching {
-                client.createNote(
-                    CreateNoteRequest(
-                        id = note.id,
-                        title = note.title,
-                        body = note.body,
-                    ),
-                )
-            }.fold(
-                onSuccess = { created -> SyncResult.Success(created) },
-                onFailure = { error -> SyncResult.Failure(error.message ?: "Failed to sync note") },
-            )
+    private suspend fun retryPendingActions(force: Boolean = false) {
+        val actions = localStore.getPendingSyncActions()
+        val now = System.currentTimeMillis()
+        for (action in actions) {
+            // Only retry if the back-off time has passed or if we're forcing a sync
+            if (force || now >= action.nextAttemptAt) {
+                val result = when (action.actionType) {
+                    SyncActionEntity.TYPE_UPDATE -> {
+                        val note = localStore.readNote(action.noteId)
+                        if (note != null) {
+                            syncNote(note)
+                        } else {
+                            // Note was deleted locally, we can clear this update action
+                            localStore.clearSyncAction(action.noteId, SyncActionEntity.TYPE_UPDATE)
+                            SyncResult.Success()
+                        }
+                    }
+                    SyncActionEntity.TYPE_DELETE -> {
+                        syncDelete(action.noteId)
+                    }
+                    else -> SyncResult.Success()
+                }
+
+                when (result) {
+                    is SyncResult.Success -> {
+                        localStore.clearSyncAction(action.noteId, action.actionType)
+                        if (action.actionType == SyncActionEntity.TYPE_UPDATE && result.note != null) {
+                            localStore.updateNote(result.note)
+                        }
+                    }
+                    is SyncResult.Failure -> {
+                        localStore.recordFailedSyncAction(action.noteId, action.actionType)
+                    }
+                }
+            }
         }
     }
 
@@ -209,14 +244,5 @@ class NotesRepository(
     private sealed class SyncResult {
         data class Success(val note: Note? = null) : SyncResult()
         data class Failure(val errorMessage: String) : SyncResult()
-    }
-
-    private fun upsert(notes: MutableList<Note>, note: Note) {
-        val index = notes.indexOfFirst { it.id == note.id }
-        if (index >= 0) {
-            notes[index] = note
-        } else {
-            notes.add(note)
-        }
     }
 }
