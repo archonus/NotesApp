@@ -13,6 +13,10 @@ class NotesLocalStore(context: Context) {
         noteDao.getAllNotes().map { it.toNote() }
     }
 
+    suspend fun readNote(id: String): Note? = withContext(Dispatchers.IO) {
+        noteDao.getNoteById(id)?.toNote()
+    }
+
     suspend fun writeNotes(notes: List<Note>) = withContext(Dispatchers.IO) {
         // Clear existing notes and insert new ones
         // This maintains backward compatibility with the existing interface

@@ -1,5 +1,9 @@
 package com.notesapp.android.model
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 data class Note(
@@ -17,6 +21,14 @@ data class Note(
             } else {
                 trimmed.take(119) + "…"
             }
+        }
+
+    val formattedUpdatedAt: String
+        get() {
+            val instant = Instant.ofEpochMilli(updatedAt)
+            val formatter = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault())
+                .withZone(ZoneId.systemDefault())
+            return formatter.format(instant)
         }
 }
 

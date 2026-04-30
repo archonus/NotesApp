@@ -21,10 +21,14 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -99,11 +103,13 @@ fun NotesScreen(
         } else {
             NoteEditorScreen(
                 state = state.editor,
+                errorMessage = state.errorMessage,
                 onTitleChange = onTitleChange,
                 onBodyChange = onBodyChange,
                 onSave = onSave,
                 onDelete = onDelete,
                 onCloseEditor = onCloseEditor,
+                onDismissError = onDismissError,
             )
         }
     }
@@ -117,8 +123,18 @@ private fun NotesListScreen(
     onSyncNow: () -> Unit,
     onDismissError: () -> Unit,
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.errorMessage) {
+        state.errorMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            onDismissError()
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(onClick = onAddNote) {
                 Text(text = "+", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -153,11 +169,6 @@ private fun NotesListScreen(
                     NoteCard(note = note, onClick = { onNoteClick(note) })
                 }
             }
-            state.errorMessage?.let { message ->
-                item {
-                    ErrorCard(message = message, onDismiss = onDismissError)
-                }
-            }
         }
     }
 }
@@ -165,14 +176,26 @@ private fun NotesListScreen(
 @Composable
 private fun NoteEditorScreen(
     state: NoteEditorState,
+    errorMessage: String?,
     onTitleChange: (String) -> Unit,
     onBodyChange: (String) -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onCloseEditor: () -> Unit,
+    onDismissError: () -> Unit,
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(errorMessage) {
+        errorMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            onDismissError()
+        }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Row(
                 modifier = Modifier
@@ -302,29 +325,10 @@ private fun NoteCard(
             Text(text = note.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(text = note.preview, color = Color(0xFF5B6470))
             Text(
-                text = "Updated ${note.updatedAt}",
+                text = "Updated ${note.formattedUpdatedAt}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF7A8591),
             )
-        }
-    }
-}
-
-@Composable
-private fun ErrorCard(
-    message: String,
-    onDismiss: () -> Unit,
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE8E8)),
-        shape = RoundedCornerShape(20.dp),
-    ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(text = "Note issue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(text = message, color = Color(0xFF7A2F2F))
-            TextButton(onClick = onDismiss) {
-                Text(text = "Dismiss")
-            }
         }
     }
 }
@@ -339,8 +343,8 @@ private fun NotesScreenPreview() {
                     id = "preview-1",
                     title = "Launch notes",
                     body = "Ship the Android client",
-                    createdAt = 0,
-                    updatedAt = 0,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
                 ),
             ),
         ),

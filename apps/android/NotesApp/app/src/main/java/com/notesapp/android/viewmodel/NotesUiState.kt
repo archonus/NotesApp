@@ -15,5 +15,5 @@ data class NotesUiState(
     val isSyncingNow: Boolean = false,
     val editor: NoteEditorState? = null,
     val errorMessage: String? = null,
-    val syncStatus: SyncStatus = SyncStatus.Synced,
+    val syncStatus: SyncStatus = SyncStatus.Unsynced,
 )

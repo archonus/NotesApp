@@ -8,7 +8,7 @@ plugins {
     id("androidx.room")
 }
 
-val backendUrl = (project.findProperty("backendUrl") as String?) ?: "http://10.0.2.2:8080"
+val backendUrl = (project.findProperty("backendUrl") as String?) ?: "http://127.0.0.1:8080"
 
 android {
     namespace = "com.notesapp.android"

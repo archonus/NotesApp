@@ -23,11 +23,19 @@ class NotesViewModel(
 
     init {
         loadNotes()
-            viewModelScope.launch {
-                repository.syncStatus.collectLatest { syncStatus ->
-                    _uiState.update { it.copy(syncStatus = syncStatus) }
+        if (repository.syncStatus.value != SyncStatus.Synced) {
+            syncNow()
+        }
+        viewModelScope.launch {
+            repository.syncStatus.collectLatest { syncStatus ->
+                _uiState.update { state ->
+                    state.copy(
+                        syncStatus = syncStatus,
+                        errorMessage = (syncStatus as? SyncStatus.Failed)?.error ?: state.errorMessage,
+                    )
                 }
             }
+        }
     }
 
     fun openNewNote() {
@@ -161,9 +169,6 @@ class NotesViewModel(
                 repository.loadNotes()
             }
             _uiState.update { it.copy(notes = notes, isLoading = false) }
-            viewModelScope.launch(Dispatchers.IO) {
-                repository.syncNotes(notes)
-            }
         }
     }
 
