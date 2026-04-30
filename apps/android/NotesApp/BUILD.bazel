@@ -1,0 +1,12 @@
+filegroup(
+    name = "android_notes_sources",
+    srcs = glob([
+        "app/src/main/AndroidManifest.xml",
+        "app/src/main/java/**/*.kt",
+        "app/src/main/res/**",
+        "build.gradle.kts",
+        "gradle.properties",
+        "settings.gradle.kts",
+    ]),
+    visibility = ["//visibility:public"],
+)

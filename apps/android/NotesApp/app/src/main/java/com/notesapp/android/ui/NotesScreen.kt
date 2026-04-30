@@ -14,58 +14,63 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
 import com.notesapp.android.model.Note
+import com.notesapp.android.viewmodel.NoteEditorState
+import com.notesapp.android.viewmodel.NotesUiState
 import com.notesapp.android.viewmodel.NotesViewModel
 
+import com.notesapp.android.viewmodel.SyncStatus
 @Composable
-fun NotesRoute(viewModel: NotesViewModel = viewModel(factory = NotesViewModel.Factory)) {
+fun NotesRoute(
+    providedViewModel: NotesViewModel? = null,
+) {
+    val context = LocalContext.current.applicationContext
+    val viewModel = providedViewModel ?: composeViewModel(factory = NotesViewModel.Factory(context))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-
-    LaunchedEffect(state.errorMessage) {
-        // Error text is shown inline, so no side-effect UI is needed here.
-    }
 
     NotesScreen(
         state = state,
-        onTitleChange = viewModel::updateDraftTitle,
-        onBodyChange = viewModel::updateDraftBody,
-        onSave = viewModel::createNote,
-        onDelete = viewModel::deleteNote,
-        onRefresh = viewModel::refresh,
+        onAddNote = viewModel::openNewNote,
+        onNoteClick = viewModel::openNote,
+        onTitleChange = viewModel::updateEditorTitle,
+        onBodyChange = viewModel::updateEditorBody,
+        onSave = viewModel::saveEditor,
+        onDelete = viewModel::deleteEditorNote,
+        onCloseEditor = viewModel::closeEditor,
         onDismissError = viewModel::dismissError,
     )
 }
 
 @Composable
 fun NotesScreen(
-    state: com.notesapp.android.viewmodel.NotesUiState,
+    state: NotesUiState,
+    onAddNote: () -> Unit,
+    onNoteClick: (Note) -> Unit,
     onTitleChange: (String) -> Unit,
     onBodyChange: (String) -> Unit,
     onSave: () -> Unit,
-    onDelete: (String) -> Unit,
-    onRefresh: () -> Unit,
+    onDelete: () -> Unit,
+    onCloseEditor: () -> Unit,
     onDismissError: () -> Unit,
 ) {
     val background = Brush.linearGradient(
@@ -81,30 +86,56 @@ fun NotesScreen(
             .background(background)
             .statusBarsPadding(),
     ) {
+        if (state.editor == null) {
+            NotesListScreen(
+                state = state,
+                onAddNote = onAddNote,
+                onNoteClick = onNoteClick,
+                onDismissError = onDismissError,
+            )
+        } else {
+            NoteEditorScreen(
+                state = state.editor,
+                onTitleChange = onTitleChange,
+                onBodyChange = onBodyChange,
+                onSave = onSave,
+                onDelete = onDelete,
+                onCloseEditor = onCloseEditor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotesListScreen(
+    state: NotesUiState,
+    onAddNote: () -> Unit,
+    onNoteClick: (Note) -> Unit,
+    onDismissError: () -> Unit,
+) {
+    Scaffold(
+        containerColor = Color.Transparent,
+        floatingActionButton = {
+            FloatingActionButton(onClick = onAddNote) {
+                Text(text = "+", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            }
+        },
+    ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(paddingValues)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
-                HeroCard()
-            }
-            item {
-                ComposeCard(
-                    title = state.draftTitle,
-                    body = state.draftBody,
-                    isSaving = state.isSaving,
-                    onTitleChange = onTitleChange,
-                    onBodyChange = onBodyChange,
-                    onSave = onSave,
-                )
+                HeroCard(count = state.notes.size)
             }
             item {
                 NotesHeader(
                     count = state.notes.size,
                     isLoading = state.isLoading,
-                    onRefresh = onRefresh,
+                                   syncStatus = state.syncStatus,
                 )
             }
             if (state.notes.isEmpty()) {
@@ -113,7 +144,7 @@ fun NotesScreen(
                 }
             } else {
                 items(state.notes, key = { it.id }) { note ->
-                    NoteCard(note = note, onDelete = onDelete)
+                    NoteCard(note = note, onClick = { onNoteClick(note) })
                 }
             }
             state.errorMessage?.let { message ->
@@ -126,7 +157,73 @@ fun NotesScreen(
 }
 
 @Composable
-private fun HeroCard() {
+private fun NoteEditorScreen(
+    state: NoteEditorState,
+    onTitleChange: (String) -> Unit,
+    onBodyChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onDelete: () -> Unit,
+    onCloseEditor: () -> Unit,
+) {
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(onClick = onCloseEditor) {
+                    Text("Back")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.id != null) {
+                        TextButton(onClick = onDelete) {
+                            Text("Delete", color = Color(0xFF9D3C3C))
+                        }
+                    }
+                    TextButton(onClick = onSave, enabled = !state.isSaving) {
+                        Text(if (state.isSaving) "Saving" else "Save")
+                    }
+                }
+            }
+        },
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = if (state.id == null) "New note" else "Edit note",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Black,
+                color = Color(0xFF1F2933),
+            )
+            OutlinedTextField(
+                value = state.title,
+                onValueChange = onTitleChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Title") },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = state.body,
+                onValueChange = onBodyChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(320.dp),
+                label = { Text("Note") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(count: Int) {
     ElevatedCard(
         colors = CardDefaults.elevatedCardColors(containerColor = Color.White.copy(alpha = 0.78f)),
         shape = RoundedCornerShape(28.dp),
@@ -134,14 +231,14 @@ private fun HeroCard() {
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
             Text(
-                text = "Capture ideas before they drift.",
+                text = "Notes",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Black,
                 color = Color(0xFF1F2933),
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Android view layer for the notes app, synced to the Rust backend.",
+                text = if (count == 0) "Tap + to create your first note." else "$count saved notes",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF5B6470),
             )
@@ -150,60 +247,16 @@ private fun HeroCard() {
 }
 
 @Composable
-private fun ComposeCard(
-    title: String,
-    body: String,
-    isSaving: Boolean,
-    onTitleChange: (String) -> Unit,
-    onBodyChange: (String) -> Unit,
-    onSave: () -> Unit,
-) {
-    ElevatedCard(
-        colors = CardDefaults.elevatedCardColors(containerColor = Color.White.copy(alpha = 0.82f)),
-        shape = RoundedCornerShape(28.dp),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 6.dp),
-    ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(text = "New note", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(
-                value = title,
-                onValueChange = onTitleChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Title") },
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = body,
-                onValueChange = onBodyChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp),
-                label = { Text("Body") },
-            )
-            Button(
-                onClick = onSave,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isSaving,
-            ) {
-                Text(if (isSaving) "Saving" else "Save note")
-            }
-        }
-    }
-}
-
-@Composable
 private fun NotesHeader(
     count: Int,
     isLoading: Boolean,
-    onRefresh: () -> Unit,
+    syncStatus: SyncStatus,
 ) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = "Saved notes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(text = if (isLoading) "Loading from backend..." else "$count notes", color = Color(0xFF5B6470))
-        }
-        TextButton(onClick = onRefresh) {
-            Text(text = "Refresh")
+            Text(text = if (isLoading) "Loading local cache..." else "$count notes", color = Color(0xFF5B6470))
+            SyncStatusIndicator(syncStatus = syncStatus)
         }
     }
 }
@@ -217,7 +270,7 @@ private fun EmptyStateCard() {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text = "No notes yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                text = "Create the first one above. The backend keeps notes in memory and the app refreshes from the network on launch.",
+                text = "Tap the plus button to start a new note. Notes are saved locally first and synced in the background.",
                 color = Color(0xFF5B6470),
             )
         }
@@ -227,24 +280,18 @@ private fun EmptyStateCard() {
 @Composable
 private fun NoteCard(
     note: Note,
-    onDelete: (String) -> Unit,
+    onClick: () -> Unit,
 ) {
     Card(
+        onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.84f)),
         shape = RoundedCornerShape(22.dp),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = note.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(text = note.preview, color = Color(0xFF5B6470))
-                }
-                TextButton(onClick = { onDelete(note.id) }) {
-                    Text(text = "Delete", color = Color(0xFF9D3C3C))
-                }
-            }
+            Text(text = note.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(text = note.preview, color = Color(0xFF5B6470))
             Text(
-                text = "Updated at ${note.updatedAt}",
+                text = "Updated ${note.updatedAt}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF7A8591),
             )
@@ -262,7 +309,7 @@ private fun ErrorCard(
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(text = "Sync issue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(text = "Note issue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(text = message, color = Color(0xFF7A2F2F))
             TextButton(onClick = onDismiss) {
                 Text(text = "Dismiss")
@@ -275,7 +322,7 @@ private fun ErrorCard(
 @Composable
 private fun NotesScreenPreview() {
     NotesScreen(
-        state = com.notesapp.android.viewmodel.NotesUiState(
+        state = NotesUiState(
             notes = listOf(
                 Note(
                     id = "preview-1",
@@ -285,14 +332,14 @@ private fun NotesScreenPreview() {
                     updatedAt = 0,
                 ),
             ),
-            draftTitle = "Idea",
-            draftBody = "Try a different note layout",
         ),
+        onAddNote = {},
+        onNoteClick = {},
         onTitleChange = {},
         onBodyChange = {},
         onSave = {},
         onDelete = {},
-        onRefresh = {},
+        onCloseEditor = {},
         onDismissError = {},
     )
 }

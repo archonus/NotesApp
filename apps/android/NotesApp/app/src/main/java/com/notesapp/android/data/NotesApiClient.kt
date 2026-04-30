@@ -1,43 +1,62 @@
 package com.notesapp.android.data
 
-import com.notesapp.android.model.ApiError
+import com.notesapp.android.BuildConfig
 import com.notesapp.android.model.CreateNoteRequest
 import com.notesapp.android.model.Note
+import com.notesapp.android.model.UpdateNoteRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 
 class NotesApiClient(
-    private val baseUrl: String = "http://10.0.2.2:8080",
+    private val baseUrl: String = BuildConfig.BACKEND_URL,
 ) {
-    suspend fun fetchNotes(): List<Note> = java.util.concurrent.CompletableFuture.supplyAsync<List<Note>> {
+    suspend fun fetchNotes(): List<Note> = withContext(Dispatchers.IO) {
         val connection = openConnection("api/notes")
         val response = connection.getResponseBody()
         parseNotes(response)
-    }.join()
+    }
 
-    suspend fun createNote(request: CreateNoteRequest): Note = java.util.concurrent.CompletableFuture.supplyAsync<Note> {
+    suspend fun createNote(request: CreateNoteRequest): Note = withContext(Dispatchers.IO) {
         val connection = openConnection("api/notes", "POST")
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
-            writer.write(JSONObject().apply {
-                put("title", request.title)
-                put("body", request.body)
-            }.toString())
+            writer.write(
+                JSONObject().apply {
+                    request.id?.let { put("id", it) }
+                    put("title", request.title)
+                    put("body", request.body)
+                }.toString(),
+            )
         }
         parseNote(connection.getResponseBody())
-    }.join()
+    }
 
-    suspend fun deleteNote(id: String) = java.util.concurrent.CompletableFuture.runAsync {
+    suspend fun updateNote(id: String, request: UpdateNoteRequest): Note = withContext(Dispatchers.IO) {
+        val connection = openConnection("api/notes/$id", "PUT")
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
+            writer.write(
+                JSONObject().apply {
+                    put("title", request.title)
+                    put("body", request.body)
+                }.toString(),
+            )
+        }
+        parseNote(connection.getResponseBody())
+    }
+
+    suspend fun deleteNote(id: String) = withContext(Dispatchers.IO) {
         val connection = openConnection("api/notes/$id", "DELETE")
         connection.getResponseBody()
-    }.join()
+    }
 
     private fun openConnection(path: String, method: String = "GET"): HttpURLConnection {
         val connection = URL("$baseUrl/$path").openConnection() as HttpURLConnection
@@ -51,7 +70,7 @@ class NotesApiClient(
     private fun HttpURLConnection.getResponseBody(): String {
         val responseCode = responseCode
         val stream = if (responseCode in 200..299) inputStream else errorStream
-        val body = stream?.bufferedReader().use(BufferedReader::readText).orEmpty()
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
 
         if (responseCode !in 200..299) {
             val message = runCatching {

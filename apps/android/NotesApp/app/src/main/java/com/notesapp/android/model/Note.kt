@@ -21,6 +21,12 @@ data class Note(
 }
 
 data class CreateNoteRequest(
+    val id: String? = null,
+    val title: String,
+    val body: String,
+)
+
+data class UpdateNoteRequest(
     val title: String,
     val body: String,
 )

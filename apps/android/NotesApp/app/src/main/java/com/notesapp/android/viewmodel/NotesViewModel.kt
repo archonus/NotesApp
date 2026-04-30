@@ -1,11 +1,11 @@
 package com.notesapp.android.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.notesapp.android.data.NotesApiClient
-import com.notesapp.android.data.NotesApiException
-import com.notesapp.android.model.CreateNoteRequest
+import com.notesapp.android.data.NotesRepository
+import com.notesapp.android.model.Note
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,26 +14,82 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import kotlinx.coroutines.flow.collectLatest
 class NotesViewModel(
-    private val client: NotesApiClient = NotesApiClient(),
+    private val repository: NotesRepository,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(NotesUiState())
+    private val _uiState = MutableStateFlow(NotesUiState(isLoading = true))
     val uiState: StateFlow<NotesUiState> = _uiState.asStateFlow()
 
     init {
-        refresh()
+        loadNotes()
+            viewModelScope.launch {
+                repository.syncStatus.collectLatest { syncStatus ->
+                    _uiState.update { it.copy(syncStatus = syncStatus) }
+                }
+            }
     }
 
-    fun refresh() {
+    fun openNewNote() {
+        _uiState.update { it.copy(editor = NoteEditorState()) }
+    }
+
+    fun openNote(note: Note) {
+        _uiState.update {
+            it.copy(
+                editor = NoteEditorState(
+                    id = note.id,
+                    title = note.title,
+                    body = note.body,
+                ),
+            )
+        }
+    }
+
+    fun closeEditor() {
+        _uiState.update { it.copy(editor = null, errorMessage = null) }
+    }
+
+    fun updateEditorTitle(value: String) {
+        _uiState.update { state -> state.copy(editor = state.editor?.copy(title = value)) }
+    }
+
+    fun updateEditorBody(value: String) {
+        _uiState.update { state -> state.copy(editor = state.editor?.copy(body = value)) }
+    }
+
+    fun saveEditor() {
+        val editor = _uiState.value.editor ?: return
+        val title = editor.title.trim()
+        val body = editor.body.trim()
+        if (title.isBlank() || body.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Title and body are required.") }
+            return
+        }
+
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            try {
-                val notes = withContext(Dispatchers.IO) { client.fetchNotes() }
-                _uiState.update { it.copy(notes = notes, isLoading = false) }
-            } catch (error: Throwable) {
+            _uiState.update { state ->
+                state.copy(
+                    editor = state.editor?.copy(isSaving = true),
+                    errorMessage = null,
+                )
+            }
+
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.saveNote(editor.id, title, body)
+                }
+            }.onSuccess { notes ->
                 _uiState.update {
                     it.copy(
-                        isLoading = false,
+                        notes = notes,
+                        editor = null,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        editor = it.editor?.copy(isSaving = false),
                         errorMessage = error.toUserMessage(),
                     )
                 }
@@ -41,69 +97,57 @@ class NotesViewModel(
         }
     }
 
-    fun updateDraftTitle(value: String) {
-        _uiState.update { it.copy(draftTitle = value) }
-    }
+    fun deleteEditorNote() {
+        val editor = _uiState.value.editor ?: return
+        val noteId = editor.id
+        if (noteId == null) {
+            closeEditor()
+            return
+        }
 
-    fun updateDraftBody(value: String) {
-        _uiState.update { it.copy(draftBody = value) }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.deleteNote(noteId)
+                }
+            }.onSuccess { notes ->
+                _uiState.update {
+                    it.copy(
+                        notes = notes,
+                        editor = null,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update { it.copy(errorMessage = error.toUserMessage()) }
+            }
+        }
     }
 
     fun dismissError() {
         _uiState.update { it.copy(errorMessage = null) }
     }
 
-    fun createNote() {
-        val state = _uiState.value
-        val title = state.draftTitle.trim()
-        val body = state.draftBody.trim()
-        if (title.isEmpty() || body.isEmpty() || state.isSaving) {
-            return
-        }
-
+    private fun loadNotes() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, errorMessage = null) }
-            try {
-                val created = withContext(Dispatchers.IO) {
-                    client.createNote(CreateNoteRequest(title = title, body = body))
-                }
-                _uiState.update {
-                    it.copy(
-                        notes = listOf(created) + it.notes,
-                        draftTitle = "",
-                        draftBody = "",
-                        isSaving = false,
-                    )
-                }
-            } catch (error: Throwable) {
-                _uiState.update { it.copy(isSaving = false, errorMessage = error.toUserMessage()) }
+            val notes = withContext(Dispatchers.IO) {
+                repository.loadNotes()
             }
-        }
-    }
-
-    fun deleteNote(noteId: String) {
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) { client.deleteNote(noteId) }
-                _uiState.update { state -> state.copy(notes = state.notes.filterNot { it.id == noteId }) }
-            } catch (error: Throwable) {
-                _uiState.update { it.copy(errorMessage = error.toUserMessage()) }
+            _uiState.update { it.copy(notes = notes, isLoading = false) }
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.syncNotes(notes)
             }
         }
     }
 
     private fun Throwable.toUserMessage(): String {
-        return when (this) {
-            is NotesApiException -> message ?: "The backend returned an error."
-            else -> message ?: "Something went wrong while syncing notes."
-        }
+        return message ?: "Something went wrong while saving notes."
     }
 
     companion object {
-        val Factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        fun Factory(context: Context): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return NotesViewModel() as T
+                return NotesViewModel(NotesRepository(context.applicationContext)) as T
             }
         }
     }
