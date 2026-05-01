@@ -2,7 +2,7 @@
 
 This repository is a small monorepo for a notes app with SwiftUI iOS and Jetpack Compose Android clients, plus a Rust backend.
 
-The goal of the project is not feature breadth. It is a compact foundation that shows how the codebase is organized, how the mobile app talks to the backend, and how Bazel fits into the build story.
+The notes app allows for local notes to be synced with a remote backend, which supports concurrent edits through a simple versioning and merging system.
 
 ## Repository Layout
 
@@ -21,9 +21,9 @@ The app lets a user:
 - create a note
 - list saved notes
 - delete a note
-- sync the data against a local Rust API
+- sync the data against a Rust backend
 
-The backend keeps notes in memory and exposes JSON endpoints for CRUD operations.
+The backend keeps notes in memory and exposes JSON endpoints for CRUD operations, and supports multiple clients writing concurrently through a simple merging strategy.
 
 ## Build and Run
 
@@ -88,20 +88,3 @@ Bazel is wired in through `MODULE.bazel`, `.bazelrc`, and BUILD files throughout
 - **iOS app**: Built through Bazel using `rules_apple`.
 
 The Rust code is also fully testable with Cargo for fast local iteration. Android and iOS builds require their respective toolchains (Android SDK/NDK and Xcode) to be installed.
-
-## Assumptions and Limitations
-
-- Notes are stored in memory, so they reset when the backend restarts.
-- There is no authentication or multi-user support.
-- The iOS app expects the backend to be reachable on the local network or simulator loopback.
-- The Android app expects the backend to be reachable from the emulator or device network.
-- The Apple build path requires macOS and the Xcode toolchain.
-
-## Agent-Friendly Structure
-
-The repo is intentionally split into small, obvious units.
-
-- The data model lives in `shared`, so the backend logic does not duplicate the contract.
-- The backend request handlers are thin wrappers around a store.
-- The iOS client separates networking, state, and UI into separate files.
-- Documentation is top-level and direct, so an agent can find the architecture and constraints quickly.

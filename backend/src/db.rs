@@ -4,6 +4,8 @@ use uuid::Uuid;
 
 use notes_contract::Note;
 
+const NOTE_SNAPSHOT_INTERVAL: i32 = 5;
+
 pub struct Database {
     conn: Connection,
 }
@@ -312,31 +314,51 @@ impl Database {
         title_diff: Option<String>,
         body_diff: Option<String>,
     ) -> Result<i64> {
-        // Get current version to increment
-        let current_version: i32 = self.conn.query_row(
-            "SELECT COALESCE(MAX(version_number), 0) FROM note_versions WHERE note_id = ?",
-            params![id.to_string()],
-            |row| row.get(0),
-        )?;
+        self.conn.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
 
-        // Update main note
-        self.conn.execute(
-            "UPDATE notes SET title = ?, updated_at = ? WHERE id = ?",
-            params![note.title, note.updated_at, id.to_string()],
-        )?;
+        let result = (|| -> Result<i64> {
+            let current_version: i32 = self.conn.query_row(
+                "SELECT COALESCE(MAX(version_number), 0) FROM note_versions WHERE note_id = ?",
+                params![id.to_string()],
+                |row| row.get(0),
+            )?;
 
-        self.conn.execute(
-            "UPDATE note_contents SET body = ? WHERE note_id = ?",
-            params![note.body, id.to_string()],
-        )?;
+            let next_version = current_version + 1;
 
-        // Store new version
-        self.conn.execute(
-            "INSERT INTO note_versions (note_id, version_number, created_at, title_diff, body_diff) VALUES (?, ?, ?, ?, ?)",
-            params![id.to_string(), current_version + 1, note.updated_at, title_diff, body_diff],
-        )?;
+            self.conn.execute(
+                "UPDATE notes SET title = ?, updated_at = ? WHERE id = ?",
+                params![note.title, note.updated_at, id.to_string()],
+            )?;
 
-        Ok(self.conn.last_insert_rowid())
+            self.conn.execute(
+                "UPDATE note_contents SET body = ? WHERE note_id = ?",
+                params![note.body, id.to_string()],
+            )?;
+
+            self.conn.execute(
+                "INSERT INTO note_versions (note_id, version_number, created_at, title_diff, body_diff) VALUES (?, ?, ?, ?, ?)",
+                params![id.to_string(), next_version, note.updated_at, title_diff, body_diff],
+            )?;
+
+            let version_id = self.conn.last_insert_rowid();
+
+            if should_store_snapshot(next_version) {
+                self.insert_note_version_snapshot(version_id, note)?;
+            }
+
+            Ok(version_id)
+        })();
+
+        match result {
+            Ok(version_id) => {
+                self.conn.execute_batch("COMMIT;")?;
+                Ok(version_id)
+            }
+            Err(error) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+                Err(error)
+            }
+        }
     }
 
     pub fn delete_note(&self, id: Uuid) -> Result<()> {
@@ -436,6 +458,10 @@ fn apply_patch(value: &str, patch_text: &str) -> Result<String> {
         .map_err(|err| anyhow::anyhow!("failed to apply patch: {err}"))
 }
 
+fn should_store_snapshot(version_number: i32) -> bool {
+    version_number % NOTE_SNAPSHOT_INTERVAL == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,5 +522,54 @@ mod tests {
         assert_eq!(reconstructed.title, updated_3.title);
         assert_eq!(reconstructed.body, updated_3.body);
         assert_eq!(version_2, 2);
+    }
+
+    #[test]
+    fn stores_periodic_snapshots_on_update() {
+        let db = Database::new(":memory:").expect("create db");
+        let note_id = Uuid::new_v4();
+
+        let mut note = Note {
+            id: note_id,
+            title: "Title v1".into(),
+            body: "body v1".into(),
+            created_at: 1,
+            updated_at: 1,
+        };
+
+        let version_1 = db.create_note(&note).expect("create note");
+        db.insert_note_version_snapshot(version_1, &note)
+            .expect("insert initial snapshot");
+
+        for version in 2..=5 {
+            let next_note = Note {
+                id: note_id,
+                title: format!("Title v{version}"),
+                body: format!("body v{version}"),
+                created_at: 1,
+                updated_at: version as i64,
+            };
+
+            db.update_note(
+                note_id,
+                &next_note,
+                Some(diffy::create_patch(&note.title, &next_note.title).to_string()),
+                Some(diffy::create_patch(&note.body, &next_note.body).to_string()),
+            )
+            .expect("update note");
+
+            note = next_note;
+        }
+
+        let snapshot_count: i64 = db
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM note_version_snapshots WHERE note_id = ?",
+                params![note_id.to_string()],
+                |row| row.get(0),
+            )
+            .expect("count snapshots");
+
+        assert_eq!(snapshot_count, 2);
     }
 }
