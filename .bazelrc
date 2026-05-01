@@ -11,7 +11,7 @@ test --test_output=errors
 test --test_summary=short
 
 # Rust settings
-build:rust --aspects=@crate_universe//crate_universe:aspects.bzl%crate_aspect
+build:rust --aspects=@rules_rust//rust:defs.bzl%rust_analyzer_aspect
 
 # Android settings (requires ANDROID_HOME and ANDROID_NDK_HOME environment variables)
 # Set these in your local .bazelrc.local or via command line:

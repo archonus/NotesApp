@@ -13,10 +13,10 @@ schemas/
 *.iml
 
 # Bazel
-/bazel-bin/
-/bazel-out/
-/bazel-testlogs/
-/bazel-*/
+bazel-bin
+bazel-out
+bazel-testlogs
+bazel-*
 .bazelisk*
 
 # Apple tooling

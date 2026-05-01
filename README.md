@@ -29,37 +29,39 @@ The backend keeps notes in memory and exposes JSON endpoints for CRUD operations
 
 ### Rust backend
 
-Build and test with Bazel:
+Build and run with Bazel:
 
 ```bash
-bazel test //backend/...
 bazel build //backend:notes-backend
-```
-
-Alternatively, run locally with Cargo for faster iteration:
-
-```bash
-cargo test
-cargo run -p notes-backend
+bazel run //backend:notes-backend
 ```
 
 The backend binds to `127.0.0.1:8080` by default. Set `BIND_ADDR` to change it.
 
 ### Android app
 
-Build the Android app with Bazel:
+Build the Android app with Gradle:
 
 ```bash
-bazel build //apps/android/NotesApp:notes_app
+cd apps/android/NotesApp
+./gradlew build
+```
+
+To build and install a debug APK on an emulator or device:
+
+```bash
+cd apps/android/NotesApp
+./gradlew installDebug
 ```
 
 To build a release APK:
 
 ```bash
-bazel build //apps/android/NotesApp:notes_app_release
+cd apps/android/NotesApp
+./gradlew build -Dorg.gradle.jvmargs=-Xmx2048m
 ```
 
-The Android app runs in an emulator or on a device. It is configured to reach the backend at `http://10.0.2.2:8080` (emulator loopback) by default; adjust `BACKEND_URL` in the Gradle configuration to point to your backend address.
+The Android app is configured to reach the backend at `http://10.0.2.2:8080` (emulator loopback) by default. For a physical device, either use your host LAN IP (e.g., `http://192.168.1.25:8080`) or set up adb reverse forwarding.
 
 ### iOS app
 
@@ -76,24 +78,6 @@ bazel run //apps/ios/NotesApp:notes_app
 ```
 
 When running the app, configure it to reach the backend at `http://127.0.0.1:8080`. If running in a simulator, this loopback address reaches the local machine.
-
-### Android app
-
-The Android client is set up as a source tree under `apps/android/NotesApp`.
-
-By default, the app expects the backend at `http://10.0.2.2:8080` (Android emulator host loopback).
-
-You can override the backend URL at build/install time:
-
-```bash
-cd apps/android/NotesApp
-gradle :app:installDebug -PbackendUrl=http://10.0.2.2:8080
-```
-
-For a physical USB device, either:
-
-- use your host LAN IP, for example `-PbackendUrl=http://192.168.1.25:8080`, or
-- run `adb reverse tcp:8080 tcp:8080` and install with `-PbackendUrl=http://127.0.0.1:8080`
 
 ## Bazel
 
