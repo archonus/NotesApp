@@ -1,66 +1,21 @@
 # Retrospective
 
-## Key Decisions
+## Decisions
+I prioritized local, persistent storage on the client so the app remains responsive and usable offline rather than depending on the backend for every interaction. Although having a simple UI wrapper would have been simpler, it would have meant that the app was not functional if the connection to the backend failed.
 
-I kept the system deliberately small:
+The backend stores a version history to support concurrent updates; it uses a simple three-way merge strategy combined with periodic snapshots to balance correctness and reconstruction performance. This was an acceptable middle ground between a more fully-featured CRDT implementation and a simple last edit wins implementation given the time constraints. 
 
-- a SwiftUI client
-- a Jetpack Compose Android client
-- a Rust HTTP backend
-- an in-memory note store
-- a shared Rust contract crate
+I encapsulated synchronization and coordination between the local cache and the remote backend inside the repository layer so the UI never needs to manage sync concerns directly. Moving the synchronisation logic into the repository logic means that the UI code does not need to concern itself with synchronisation, and allows for the implementation of synchronisation to be changed without affecting the UI code. 
 
-That gave me a complete vertical slice without spending the time budget on infrastructure that would not change the review outcome much.
+The product follows a local-first UX and maintains a durable `sync_actions` table to record pending updates and deletes, with an exponential-backoff retry strategy to converge when connectivity returns.
 
-I also separated networking, state, and UI in the iOS app. That makes the client easier for both humans and agents to navigate, and it keeps the view layer from becoming the place where API details leak through.
+### Prioritisations
+I prioritized a simple, focused UI so I could concentrate development time on the backend and the core sync logic rather than building a feature-rich frontend. Given the 24-hour constraint I wrote only a small set of targeted tests to validate critical paths instead of an exhaustive test setup. I avoided adding a cross-platform business layer in Rust because introducing that unfamiliar layer would have added significant complexity and risk within the time-frame.
 
-I carried that same separation into Android so the two mobile surfaces behave the same way even though they are implemented with different UI frameworks.
 
-## What I Prioritized
+## Reflections
+The separation of the data and view layers meant that I was able to revise my database schema several times with only the data layer code affected: the UI code was stabilised early on and did not need to be changed even as the business logic was made more complex. For example, implementing bidirectional sync was done fairly late in the project, but did not pose problems due to this separation of concerns.
 
-Given the 24-hour limit, I prioritized:
+I do not have a Mac nor an Apple ID, so I tested the app logic using the Android app and then used Copilot to translate the Kotlin code for Android to Swift, with a manual review of the code. If I had more time, I would be use GitHub actions to compile the build and then perhaps use a cloud server to test the iOS app.
 
-- an end-to-end working shape
-- a clear repository layout
-- direct documentation
-- a backend design that could be explained quickly
-- a UI that feels like an actual product instead of a demo screen
-
-I did not chase completeness. The point was to show judgment.
-
-## Alternatives I Considered
-
-### Persistent storage
-
-I considered adding SQLite or Postgres. I dropped that because the exercise is local-only and the added complexity would have reduced the time available for structure, docs, and the iOS client.
-
-### Cross-language shared models
-
-I considered generating Swift bindings from Rust types. That would have been interesting, but it would also have consumed time and added another moving part. I kept the shared crate on the Rust side and mirrored the contract in Swift.
-
-### Bigger architecture layers
-
-I considered introducing repositories, domain services, and more abstraction in the backend. For this exercise, that would have been ceremony. The current store-based design is enough to show the direction without hiding behavior.
-
-## What Worked Well
-
-- The repo layout is easy to scan.
-- The Rust backend stayed compact while still feeling intentional.
-- The iOS UI has enough structure to show the product rather than a raw form.
-- The shared crate prevents duplicated validation logic on the Rust side.
-
-## What I Would Change With More Time
-
-- add persistence
-- add a small test harness that runs the backend and client together
-- add generated API models for Swift
-- add generated API models for Kotlin
-- support edit and archive flows
-- add real offline behavior and reconciliation
-- make the Bazel module setup fully turnkey in this environment
-
-## What I Learned
-
-The main lesson was that the hard part of this exercise was not the CRUD logic. It was making the repository understandable under time pressure.
-
-Keeping the design flat, naming things explicitly, and documenting the tradeoffs mattered more than adding more features. That made the project easier to explain and easier to extend.
+I had never worked with Bazel before, and I used a lot of AI assistance in order to get the set-up working. With more time, I would invest time in fully understanding this system and ensuring that my build set up is optimal rather than having to rely on the judgement of the AI.

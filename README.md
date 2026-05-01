@@ -19,7 +19,7 @@ The notes app allows for local notes to be synced with a remote backend, which s
 The app lets a user:
 
 - create a note
-- list saved notes
+- open and edit saved notes
 - delete a note
 - sync the data against a Rust backend
 

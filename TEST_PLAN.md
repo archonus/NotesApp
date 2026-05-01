@@ -2,94 +2,63 @@
 
 ## Goals
 
-The goal is to verify that the notes app works end to end and that the code stays stable enough to review confidently.
+The goal is to verify that the notes app works end to end, that local persistence and sync behave predictably, and that the backend stays stable.
 
 ## Automated Checks
 
-### Rust unit tests
+### Rust tests
 
-Run the full Rust workspace test suite:
+Run the Rust test suite with:
 
 ```bash
 cargo test
 ```
 
-This covers:
+This covers the shared validation rules, the backend store, the SQLite versioning layer, the diff replay path, and the HTTP API smoke tests. It also exercises the backend update path that records a version and periodically stores a full snapshot.
 
-- shared validation rules
-- store behavior
-- an HTTP-level backend smoke test
+### Backend API coverage
 
-### Backend API smoke tests
+The tests under `backend/tests/api.rs` check the HTTP surface directly. They verify that the backend can create a note, list notes, return a note by id, and report a healthy database connection. Together with the store tests, this gives coverage for the full path from request parsing through persistence and back to JSON response encoding.
 
-The backend test under `backend/tests/api.rs` exercises the HTTP surface directly.
+### Local sync logic
 
-It verifies that:
-
-- the service can create a note
-- the note is returned by the list endpoint
-- JSON serialization works across the wire
+The backend store tests are also the best automated coverage for the repository sync model because they validate the version history that the clients depend on. That includes reconstructing historical versions from snapshots and replaying diffs, as well as the three-way merge path used when a client submits an update with an older sync baseline.
 
 ## Manual Checks
 
 ### Backend
 
-Start the backend:
+Start the backend locally with:
 
 ```bash
 cargo run -p notes-backend
 ```
 
-Then hit the service manually:
+Then confirm the service responds to the health and list endpoints:
 
 ```bash
 curl http://127.0.0.1:8080/healthz
 curl http://127.0.0.1:8080/api/notes
 ```
 
-Create a note and confirm it is returned:
+Create a note and confirm that the created note is returned and can be read back from the list endpoint:
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/notes \
   -H 'content-type: application/json' \
-  -d '{"title":"Test note","body":"Hello from curl"}'
+  -d '{"title":"Test note","body":"Hello from curl", "last_synced_at":0}'
 ```
 
-### iOS client
+The `PUT`, `DELETE`, and the version endpoint functionality should also be tested after a few edits.
 
-On a simulator or device, confirm that:
-
-- the app loads the note list
-- new notes can be created
-- notes can be deleted
-- the UI reports backend failures clearly
-
-### Android client
-
-On an Android emulator or device, confirm that:
-
-- the app loads the note list from `http://10.0.2.2:8080` on emulator or the configured host IP on device
-- new notes can be created
-- notes can be deleted
-- backend failures surface in the UI
+The apps can also be run in a simulator and connected to a local runtime of the backend to test the app end-to-end.
 
 ## Stability Criteria
 
-The system is stable enough for this exercise when:
-
-- all Rust tests pass
-- the backend health check responds consistently
-- the client can create and reload notes against a local backend
-- note creation and deletion survive repeated use during a review session
+The system is stable enough for this exercise when the Rust test suite passes, the backend health check responds consistently, the clients can create and reload notes against a local backend, and repeated create/edit/delete cycles do not break the local sync state.
 
 ## What Is Not Tested Yet
 
-Not covered in this submission:
+This submission does not yet cover persistence across process restarts, multi-user concurrency, full offline conflict resolution UX, or automated UI tests for the mobile apps.
 
-- persistence across process restarts
-- authentication and authorization
-- concurrent multi-user behavior
-- offline sync conflict resolution
-- platform-specific UI automation for the mobile apps
-
-Those were intentionally left out to keep the foundation compact and reviewable.
+Those gaps are due to time constraints.

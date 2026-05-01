@@ -94,7 +94,7 @@ The backend entry point wires this together by opening the database path from `D
 
 ## Data Flow
 
-1. The iOS app launches and the view model asks the repository to load local notes.
+1. The app launches and the view model asks the repository to load local notes.
 2. The repository reads SQLite metadata and bodies, then derives a sync status for the snapshot.
 3. If the snapshot is not current, the view model starts a background sync.
 4. Sync first retries any pending local actions, then compares remote metadata with local metadata.
@@ -103,6 +103,25 @@ The backend entry point wires this together by opening the database path from `D
 7. Deletes remove the local note immediately, then attempt to delete the backend copy.
 
 That flow keeps the UI responsive and makes the local cache the source of truth for presentation, while the backend remains the durable sync target.
+
+## Sync actions and retry strategy
+
+Both clients maintain an explicit table of pending sync actions so uploads and deletes do not block the UI. On iOS this is surfaced by `NotesLocalStore`'s `sync_actions` table, which records one row per `(note_id, action_type)` with fields:
+
+- `attempts` — how many times the action has been attempted
+- `last_attempt_at` — timestamp of the last attempt
+- `next_attempt_at` — earliest timestamp when the action should be retried
+
+When a local write fails to reach the backend the repository records a failed action via `recordFailedSyncAction(noteId:type:)`. That call upserts a row and computes an exponential backoff using `min(2^attempts * 1000ms, 3_600_000ms)` to set `next_attempt_at`. Pending actions are returned in order by `getPendingSyncActions()` and retried by the repository during the next sync pass.
+
+Important properties of this approach:
+
+- Local-first UX: user saves and deletes complete locally; sync happens in the background and does not block the editor.
+- Durable retry state: pending actions survive app restarts because they are persisted to SQLite.
+- Backoff and spacing: exponential backoff avoids tight retry loops while still converging when connectivity returns.
+- Manual override: the UI exposes an explicit sync trigger (`SyncStatusIndicator` → `syncNow`) that forces retrying pending actions immediately when the user requests it.
+
+The store also provides helpers to clear individual or all actions for a note after a successful sync, keeping the action list compact and focused on outstanding work.
 
 ## Tradeoffs
 
