@@ -41,6 +41,27 @@ struct NoteMetadata: Identifiable, Codable, Equatable {
     }
 }
 
+struct NoteContent: Identifiable, Codable, Equatable {
+    let id: String
+    var body: String
+}
+
+extension Note {
+    func metadataValue() -> NoteMetadata {
+        NoteMetadata(
+            id: id,
+            title: title,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            lastSyncedAt: lastSyncedAt
+        )
+    }
+
+    func contentValue() -> NoteContent {
+        NoteContent(id: id, body: body)
+    }
+}
+
 struct CreateNoteRequest: Codable {
     let id: String?
     let title: String

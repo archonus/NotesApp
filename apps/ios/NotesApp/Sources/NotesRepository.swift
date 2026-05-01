@@ -32,13 +32,13 @@ final class NotesRepository {
             lastSyncedAt: existing?.lastSyncedAt
         )
 
-        try await store.createNote(note)
+        try await store.createNote(metadata: note.metadataValue(), content: note.contentValue())
 
         let syncResult = await syncNote(note)
         switch syncResult {
         case .success(let syncedNote):
             if let syncedNote {
-                try await store.updateNote(syncedNote)
+                try await store.updateNote(metadata: syncedNote.metadataValue(), content: syncedNote.contentValue())
             }
             try await store.clearAllSyncActionsForNote(noteId: note.id)
         case .failure:
@@ -84,7 +84,7 @@ final class NotesRepository {
                 guard let local = localMetadataMap[remote.id] else {
                     do {
                         let remoteNote = try await client.getNote(id: remote.id)
-                        try await store.createNote(remoteNote)
+                        try await store.createNote(metadata: remoteNote.metadataValue(), content: remoteNote.contentValue())
                         try await store.clearAllSyncActionsForNote(noteId: remote.id)
                     } catch {
                         failures.append("Download \(remote.title): \(error.localizedDescription)")
@@ -95,7 +95,7 @@ final class NotesRepository {
                 if remote.updatedAt > local.updatedAt {
                     do {
                         let remoteNote = try await client.getNote(id: remote.id)
-                        try await store.createNote(remoteNote)
+                        try await store.createNote(metadata: remoteNote.metadataValue(), content: remoteNote.contentValue())
                         try await store.clearAllSyncActionsForNote(noteId: remote.id)
                     } catch {
                         failures.append("Download \(remote.title): \(error.localizedDescription)")
@@ -107,7 +107,7 @@ final class NotesRepository {
                         switch result {
                         case .success(let syncedNote):
                             if let syncedNote {
-                                try await store.updateNote(syncedNote)
+                                try await store.updateNote(metadata: syncedNote.metadataValue(), content: syncedNote.contentValue())
                             }
                             try await store.clearAllSyncActionsForNote(noteId: local.id)
                         case .failure(let errorMessage):
@@ -125,7 +125,7 @@ final class NotesRepository {
                     switch result {
                     case .success(let syncedNote):
                         if let syncedNote {
-                            try await store.updateNote(syncedNote)
+                            try await store.updateNote(metadata: syncedNote.metadataValue(), content: syncedNote.contentValue())
                         }
                         try await store.clearAllSyncActionsForNote(noteId: local.id)
                     case .failure(let errorMessage):
@@ -171,7 +171,7 @@ final class NotesRepository {
             case .success(let syncedNote):
                 try? await store.clearSyncAction(noteId: action.noteId, type: action.actionType)
                 if action.actionType == SyncActionEntity.typeUpdate, let syncedNote {
-                    try? await store.updateNote(syncedNote)
+                    try? await store.updateNote(metadata: syncedNote.metadataValue(), content: syncedNote.contentValue())
                 }
             case .failure:
                 try? await store.recordFailedSyncAction(noteId: action.noteId, type: action.actionType)

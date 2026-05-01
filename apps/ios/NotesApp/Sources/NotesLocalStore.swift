@@ -11,6 +11,22 @@ final class NotesLocalStore {
         let deleted: Bool?
     }
 
+    private struct NoteRecord {
+        let metadata: NoteMetadata
+        let content: NoteContent
+
+        var note: Note {
+            Note(
+                id: metadata.id,
+                title: metadata.title,
+                body: content.body,
+                createdAt: metadata.createdAt,
+                updatedAt: metadata.updatedAt,
+                lastSyncedAt: metadata.lastSyncedAt
+            )
+        }
+    }
+
     private enum StoreError: LocalizedError {
         case databaseOpenFailed
         case databasePrepareFailed(String)
@@ -79,10 +95,11 @@ final class NotesLocalStore {
             defer { sqlite3_close(db) }
             try execute("BEGIN TRANSACTION;", in: db)
             do {
+                try execute("DELETE FROM note_content;", in: db)
                 try execute("DELETE FROM note_versions;", in: db)
                 try execute("DELETE FROM notes;", in: db)
                 for note in notes {
-                    try upsertNote(note, in: db)
+                    try upsertNote(metadata: note.metadataValue(), content: note.contentValue(), in: db)
                 }
                 try execute("COMMIT;", in: db)
             } catch {
@@ -98,7 +115,22 @@ final class NotesLocalStore {
             defer { sqlite3_close(db) }
             try execute("BEGIN TRANSACTION;", in: db)
             do {
-                try upsertNote(note, in: db)
+                try upsertNote(metadata: note.metadataValue(), content: note.contentValue(), in: db)
+                try execute("COMMIT;", in: db)
+            } catch {
+                _ = try? execute("ROLLBACK;", in: db)
+                throw error
+            }
+        }
+    }
+
+    func createNote(metadata: NoteMetadata, content: NoteContent) async throws {
+        try queue.sync {
+            let db = try openDatabase()
+            defer { sqlite3_close(db) }
+            try execute("BEGIN TRANSACTION;", in: db)
+            do {
+                try upsertNote(metadata: metadata, content: content, in: db)
                 try execute("COMMIT;", in: db)
             } catch {
                 _ = try? execute("ROLLBACK;", in: db)
@@ -109,6 +141,10 @@ final class NotesLocalStore {
 
     func updateNote(_ note: Note) async throws {
         try await createNote(note)
+    }
+
+    func updateNote(metadata: NoteMetadata, content: NoteContent) async throws {
+        try await createNote(metadata: metadata, content: content)
     }
 
     func deleteNoteById(_ id: String) async throws {
@@ -209,11 +245,21 @@ final class NotesLocalStore {
             CREATE TABLE IF NOT EXISTS notes (
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
-                body TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
                 last_synced_at INTEGER,
                 revision INTEGER NOT NULL
+            );
+            """,
+            in: db
+        )
+
+        try execute(
+            """
+            CREATE TABLE IF NOT EXISTS note_content (
+                id TEXT PRIMARY KEY,
+                body TEXT NOT NULL,
+                FOREIGN KEY(id) REFERENCES notes(id) ON DELETE CASCADE
             );
             """,
             in: db
@@ -276,15 +322,16 @@ final class NotesLocalStore {
     }
 
     private func loadNotes(in db: OpaquePointer) throws -> [Note] {
+        let bodyExpression = try noteBodyExpression(in: db)
         let statement = try prepare(
-            "SELECT id, title, body, created_at, updated_at, last_synced_at FROM notes ORDER BY updated_at DESC, created_at DESC;",
+            "SELECT notes.id, notes.title, \(bodyExpression), notes.created_at, notes.updated_at, notes.last_synced_at FROM notes LEFT JOIN note_content ON note_content.id = notes.id ORDER BY notes.updated_at DESC, notes.created_at DESC;",
             in: db
         )
         defer { sqlite3_finalize(statement) }
 
         var notes: [Note] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            notes.append(try readNote(from: statement))
+            notes.append(try readNoteRecord(from: statement).note)
         }
 
         if sqlite3_errcode(db) != SQLITE_OK && sqlite3_errcode(db) != SQLITE_DONE {
@@ -314,8 +361,9 @@ final class NotesLocalStore {
     }
 
     private func loadNoteRecord(id: String, in db: OpaquePointer) throws -> (note: Note, revision: Int64)? {
+        let bodyExpression = try noteBodyExpression(in: db)
         let statement = try prepare(
-            "SELECT id, title, body, created_at, updated_at, last_synced_at, revision FROM notes WHERE id = ?1 LIMIT 1;",
+            "SELECT notes.id, notes.title, \(bodyExpression), notes.created_at, notes.updated_at, notes.last_synced_at, notes.revision FROM notes LEFT JOIN note_content ON note_content.id = notes.id WHERE notes.id = ?1 LIMIT 1;",
             in: db
         )
         defer { sqlite3_finalize(statement) }
@@ -325,49 +373,64 @@ final class NotesLocalStore {
             return nil
         }
 
-        let note = try readNote(from: statement)
+        let note = try readNoteRecord(from: statement).note
         let revision = sqlite3_column_int64(statement, 6)
         return (note, revision)
     }
 
-    private func upsertNote(_ note: Note, in db: OpaquePointer) throws {
-        let existing = try loadNoteRecord(id: note.id, in: db)
+    private func upsertNote(metadata: NoteMetadata, content: NoteContent, in db: OpaquePointer) throws {
+        let existing = try loadNoteRecord(id: metadata.id, in: db)
         let nextRevision = (existing?.revision ?? 0) + 1
 
-        try insertCurrentNote(note, revision: nextRevision, in: db)
+        try insertCurrentNote(metadata: metadata, revision: nextRevision, in: db)
+        try insertCurrentNoteContent(content: content, in: db)
         try insertVersion(
-            noteId: note.id,
+            noteId: metadata.id,
             revision: nextRevision,
             delta: NoteDelta(
-                title: existing?.note.title == note.title ? nil : note.title,
-                body: existing?.note.body == note.body ? nil : note.body,
-                createdAt: existing == nil ? note.createdAt : nil,
-                updatedAt: note.updatedAt,
-                lastSyncedAt: note.lastSyncedAt,
+                title: existing?.note.title == metadata.title ? nil : metadata.title,
+                body: existing?.note.body == content.body ? nil : content.body,
+                createdAt: existing == nil ? metadata.createdAt : nil,
+                updatedAt: metadata.updatedAt,
+                lastSyncedAt: metadata.lastSyncedAt,
                 deleted: false
             ),
             in: db
         )
     }
 
-    private func insertCurrentNote(_ note: Note, revision: Int64, in db: OpaquePointer) throws {
+    private func insertCurrentNote(metadata: NoteMetadata, revision: Int64, in db: OpaquePointer) throws {
         let statement = try prepare(
-            "INSERT INTO notes (id, title, body, created_at, updated_at, last_synced_at, revision) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, created_at = excluded.created_at, updated_at = excluded.updated_at, last_synced_at = excluded.last_synced_at, revision = excluded.revision;",
+            "INSERT INTO notes (id, title, created_at, updated_at, last_synced_at, revision) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(id) DO UPDATE SET title = excluded.title, created_at = excluded.created_at, updated_at = excluded.updated_at, last_synced_at = excluded.last_synced_at, revision = excluded.revision;",
             in: db
         )
         defer { sqlite3_finalize(statement) }
 
-        sqlite3_bind_text(statement, 1, note.id, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(statement, 2, note.title, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(statement, 3, note.body, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_int64(statement, 4, note.createdAt)
-        sqlite3_bind_int64(statement, 5, note.updatedAt)
-        if let lastSyncedAt = note.lastSyncedAt {
-            sqlite3_bind_int64(statement, 6, lastSyncedAt)
+        sqlite3_bind_text(statement, 1, metadata.id, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(statement, 2, metadata.title, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_int64(statement, 3, metadata.createdAt)
+        sqlite3_bind_int64(statement, 4, metadata.updatedAt)
+        if let lastSyncedAt = metadata.lastSyncedAt {
+            sqlite3_bind_int64(statement, 5, lastSyncedAt)
         } else {
-            sqlite3_bind_null(statement, 6)
+            sqlite3_bind_null(statement, 5)
         }
-        sqlite3_bind_int64(statement, 7, revision)
+        sqlite3_bind_int64(statement, 6, revision)
+
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw StoreError.databaseExecutionFailed(databaseMessage(in: db))
+        }
+    }
+
+    private func insertCurrentNoteContent(content: NoteContent, in db: OpaquePointer) throws {
+        let statement = try prepare(
+            "INSERT INTO note_content (id, body) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET body = excluded.body;",
+            in: db
+        )
+        defer { sqlite3_finalize(statement) }
+
+        sqlite3_bind_text(statement, 1, content.id, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(statement, 2, content.body, -1, SQLITE_TRANSIENT)
 
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw StoreError.databaseExecutionFailed(databaseMessage(in: db))
@@ -375,11 +438,19 @@ final class NotesLocalStore {
     }
 
     private func deleteCurrentNote(id: String, in db: OpaquePointer) throws {
-        let statement = try prepare("DELETE FROM notes WHERE id = ?1;", in: db)
-        defer { sqlite3_finalize(statement) }
+        let contentStatement = try prepare("DELETE FROM note_content WHERE id = ?1;", in: db)
+        defer { sqlite3_finalize(contentStatement) }
 
-        sqlite3_bind_text(statement, 1, id, -1, SQLITE_TRANSIENT)
-        guard sqlite3_step(statement) == SQLITE_DONE else {
+        sqlite3_bind_text(contentStatement, 1, id, -1, SQLITE_TRANSIENT)
+        guard sqlite3_step(contentStatement) == SQLITE_DONE else {
+            throw StoreError.databaseExecutionFailed(databaseMessage(in: db))
+        }
+
+        let noteStatement = try prepare("DELETE FROM notes WHERE id = ?1;", in: db)
+        defer { sqlite3_finalize(noteStatement) }
+
+        sqlite3_bind_text(noteStatement, 1, id, -1, SQLITE_TRANSIENT)
+        guard sqlite3_step(noteStatement) == SQLITE_DONE else {
             throw StoreError.databaseExecutionFailed(databaseMessage(in: db))
         }
     }
@@ -503,7 +574,15 @@ final class NotesLocalStore {
         }
     }
 
-    private func readNote(from statement: OpaquePointer) throws -> Note {
+    private func noteBodyExpression(in db: OpaquePointer) throws -> String {
+        if try table("notes", hasColumn: "body", in: db) {
+            return "COALESCE(note_content.body, notes.body, '')"
+        }
+
+        return "COALESCE(note_content.body, '')"
+    }
+
+    private func readNoteRecord(from statement: OpaquePointer) throws -> NoteRecord {
         guard
             let identifier = sqlite3_column_text(statement, 0),
             let titleText = sqlite3_column_text(statement, 1),
@@ -512,14 +591,19 @@ final class NotesLocalStore {
             throw StoreError.databaseExecutionFailed("Failed to read note row.")
         }
 
-        return Note(
+        let metadata = NoteMetadata(
             id: String(cString: identifier),
             title: String(cString: titleText),
-            body: String(cString: bodyText),
             createdAt: sqlite3_column_int64(statement, 3),
             updatedAt: sqlite3_column_int64(statement, 4),
             lastSyncedAt: sqlite3_column_type(statement, 5) == SQLITE_NULL ? nil : sqlite3_column_int64(statement, 5)
         )
+        let content = NoteContent(
+            id: metadata.id,
+            body: String(cString: bodyText)
+        )
+
+        return NoteRecord(metadata: metadata, content: content)
     }
 
     private func readMetadata(from statement: OpaquePointer) throws -> NoteMetadata {

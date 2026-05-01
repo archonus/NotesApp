@@ -3,19 +3,15 @@ import Foundation
 
 @MainActor
 final class NotesViewModel: ObservableObject {
-    @Published var uiState = NotesUiState()
+    @Published var uiState = NotesUiState(isLoading: true)
 
     private let repository: NotesRepository
-    private let client: NotesAPIClient
-    private let store: NotesLocalStore
 
     init(
         client: NotesAPIClient = NotesAPIClient(),
         store: NotesLocalStore = NotesLocalStore(),
         repository: NotesRepository? = nil
     ) {
-        self.client = client
-        self.store = store
         self.repository = repository ?? NotesRepository(client: client, store: store)
     }
 
@@ -40,21 +36,17 @@ final class NotesViewModel: ObservableObject {
         }
 
         do {
-            var snapshot = try await repository.loadNotes()
-
-            if snapshot.notes.isEmpty {
-                let remoteNotes = try await client.fetchNotes()
-                try await store.replaceAll(notes: remoteNotes)
-                snapshot = try await repository.loadNotes()
-            }
+            let snapshot = try await repository.loadNotes()
 
             updateState {
                 $0.notes = snapshot.notes
                 $0.syncStatus = snapshot.syncStatus
             }
 
-            Task { [weak self] in
-                await self?.syncNow()
+            if snapshot.syncStatus != .synced {
+                Task { [weak self] in
+                    await self?.syncNow()
+                }
             }
         } catch {
             updateState {
